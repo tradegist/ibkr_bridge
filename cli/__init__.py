@@ -39,9 +39,9 @@ def _droplet_size() -> str:
         return "s-8vcpu-16gb"
 
 
-def _pre_sync_hook() -> None:
-    """Validate env vars before sync."""
-    pass
+def _pre_sync_hook() -> list[str]:
+    """Validate env vars before sync; return warnings that must not block it."""
+    return []
 
 
 _BRIDGE_URLS: dict[str, str] = {
