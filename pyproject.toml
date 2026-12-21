@@ -37,7 +37,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"cli/*.py" = ["E402", "F401", "RUF005"]
+"cli/*.py" = ["E402", "RUF005"]
 "cli/core/*.py" = ["E402", "RUF005"]
 "**/test_*.py" = ["S101"]
 "**/conftest.py" = ["S101"]
