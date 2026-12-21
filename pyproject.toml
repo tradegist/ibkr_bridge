@@ -9,7 +9,7 @@ module = "cli"
 ignore_errors = true
 
 [tool.pytest.ini_options]
-testpaths = ["services/bridge"]
+testpaths = ["services/bridge", "cli"]
 norecursedirs = ["tests/e2e"]
 addopts = "--import-mode=importlib"
 
