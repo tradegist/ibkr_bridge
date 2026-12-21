@@ -127,6 +127,7 @@ python3 -m cli order -5 TSLA LMT 250.00
 - **When adding new runtime data**, create a Docker named volume in `docker-compose.yml` and mount it. Never write to a path inside `/opt/ibkr-bridge/`.
 - **`.deployed-sha`** is the only server-side file inside the project directory. Written by `cli/core/sync.py` after each `--local-files` sync; excluded from rsync `--delete`. Records the deployed commit SHA.
 - **rsync exclusions:** `.git/`, `.env`, `.env.droplet`, `.env.test`, `.deployed-sha`, and everything in `.gitignore`.
+- **Built artifacts — `CoreConfig.build_artifacts_fn` + `artifact_dirs`.** A generic hook shared with `relayport` (which ships its web console bundle this way); **unused here**, both default to off. When set, `_run_checks` runs the build as its last step — before anything is transferred or provisioned — and `_sync_local_files` sends each listed gitignored directory with its own rsync after the main one. Nothing is built on the droplet.
 
 ## Docker
 
