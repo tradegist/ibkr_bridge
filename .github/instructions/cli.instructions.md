@@ -34,6 +34,7 @@ Templates live in `env_examples/`. `make setup` auto-copies `env_examples/env` �
 - **`docker-compose.local.yml`** adds bind mounts that shadow the `COPY`'d files in the image with your local source tree (`:ro`). Code changes are visible on container restart — no rebuild needed.
 - **`make sync` respects `DEFAULT_CLI_ENV`.** `local` → restart local compose stack. `prod` (default) → full CLI sync to the droplet. Override per-command with `ENV=local` or `ENV=prod`.
 - **`make logs` also respects `DEFAULT_CLI_ENV`.** `make logs S=bridge` streams local container logs when local, droplet logs when prod.
+- **The target stack is read in one place and validated.** `cli.get_cli_env()` returns `local` or `prod` from `CLI_ENV` (set per command by the Makefile from `ENV=`), then `DEFAULT_CLI_ENV`, then `prod`; any other value exits, and `_RESOLVE_ENV` in the Makefile rejects it too. A typo must never fall through to the droplet — `make order` places a real order. `call_bridge_api()` calls that stack's HTTP API.
 
 ## CoreConfig (project-specific values)
 

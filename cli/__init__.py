@@ -44,16 +44,32 @@ def _pre_sync_hook() -> list[str]:
     return []
 
 
-_BRIDGE_URLS: dict[str, str] = {
-    "local": "http://localhost:15101",
-}
+_LOCAL_API_BASE_URL = "http://localhost:15101"
+_CLI_ENVS = ("local", "prod")
 
 
-def bridge_api(path: str, method: str = "POST", data: object = None) -> object:
-    bridge_env = os.environ.get("BRIDGE_ENV") or os.environ.get("DEFAULT_CLI_ENV") or "prod"
-    base_url = _BRIDGE_URLS.get(bridge_env)
-    if base_url:
-        url = f"{base_url}{path}"
+def get_cli_env() -> str:
+    """Return the stack a CLI command targets: ``local`` or ``prod``.
+
+    Read from CLI_ENV (set per command by ``make <target> ENV=...``), then
+    DEFAULT_CLI_ENV, then ``prod``. Any other value exits: a typo must not
+    send a command (``make order`` places a real order) to the droplet.
+    """
+    for name in ("CLI_ENV", "DEFAULT_CLI_ENV"):
+        value = os.environ.get(name, "").strip()
+        if value:
+            if value not in _CLI_ENVS:
+                raise SystemExit(
+                    f"Invalid {name}={value!r} — must be one of: {', '.join(_CLI_ENVS)}"
+                )
+            return value
+    return "prod"
+
+
+def call_bridge_api(path: str, method: str = "POST", data: object = None) -> object:
+    """Call the bridge HTTP API of the stack ``get_cli_env()`` names; return the parsed JSON body."""
+    if get_cli_env() == "local":
+        url = f"{_LOCAL_API_BASE_URL}{path}"
     else:
         domain = env("SITE_DOMAIN")
         url = f"https://{domain}{path}"
