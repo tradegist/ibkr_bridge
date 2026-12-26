@@ -54,7 +54,11 @@ def get_cli_env() -> str:
     Read from CLI_ENV (set per command by ``make <target> ENV=...``), then
     DEFAULT_CLI_ENV, then ``prod``. Any other value exits: a typo must not
     send a command (``make order`` places a real order) to the droplet.
+    For the same reason a leftover BRIDGE_ENV, CLI_ENV's old name, exits
+    instead of being ignored.
     """
+    if os.environ.get("BRIDGE_ENV", "").strip():
+        raise SystemExit("BRIDGE_ENV was renamed to CLI_ENV — unset it and set CLI_ENV instead")
     for name in ("CLI_ENV", "DEFAULT_CLI_ENV"):
         value = os.environ.get(name, "").strip()
         if value:

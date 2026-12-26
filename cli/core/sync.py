@@ -35,7 +35,7 @@ def _test_subprocess_env(cfg: CoreConfig) -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k not in cfg.test_env_strip}
 
 
-def _run_checks(skip_e2e):
+def _run_checks(skip_e2e: bool) -> None:
     """Run pre-deploy checks: branch, clean tree, typecheck, tests, E2E, build."""
     cfg = config()
 
@@ -98,7 +98,7 @@ def _artifact_dirs(cfg: CoreConfig) -> list[str]:
     return rel_dirs
 
 
-def _sync_local_files(droplet_ip, *, strict_host_check=True):
+def _sync_local_files(droplet_ip: str, *, strict_host_check: bool = True) -> None:
     """Rsync project files, then the built artifact directories, to the droplet."""
     cfg = config()
 

@@ -1,10 +1,12 @@
 """Tests for the project-specific CLI helpers in ``cli/__init__.py``."""
 
 import os
+import subprocess
+import tempfile
 import unittest
 import unittest.mock
 
-from cli import call_bridge_api, get_cli_env
+from cli import PROJECT_DIR, call_bridge_api, get_cli_env
 
 
 class TestGetCliEnv(unittest.TestCase):
@@ -31,6 +33,51 @@ class TestGetCliEnv(unittest.TestCase):
                 self._get(**{name: "locl"})
             self.assertIn(f"Invalid {name}='locl'", str(raised.exception))
 
+    def test_leftover_bridge_env_exits_even_when_another_variable_is_set(self) -> None:
+        others: list[dict[str, str]] = [{}, {"CLI_ENV": "local"}, {"DEFAULT_CLI_ENV": "local"}]
+        for other in others:
+            with self.subTest(other=other), self.assertRaises(SystemExit) as raised:
+                self._get(BRIDGE_ENV="local", **other)
+            self.assertIn("BRIDGE_ENV was renamed to CLI_ENV", str(raised.exception))
+
+    def test_empty_bridge_env_is_ignored(self) -> None:
+        self.assertEqual(self._get(BRIDGE_ENV="", CLI_ENV="local"), "local")
+
+
+class TestMakefileResolveEnv(unittest.TestCase):
+    """The Makefile's ``_RESOLVE_ENV``, run by a probe target that only prints its result."""
+
+    def _resolve(self, *make_args: str, **env_vars: str) -> subprocess.CompletedProcess[str]:
+        probe = (
+            f"include {PROJECT_DIR / 'Makefile'}\n"
+            "probe-cli-env:\n"
+            "\t@$(_RESOLVE_ENV) echo \"env=$$env\"\n"
+        )
+        # _LOAD_ENV_FILES is emptied so that the result does not depend on the
+        # developer's own env files.
+        return subprocess.run(
+            ["make", "-f", "-", "probe-cli-env", "_LOAD_ENV_FILES=", *make_args],
+            input=probe, capture_output=True, text=True, check=False,
+            cwd=tempfile.gettempdir(), env={"PATH": os.environ["PATH"], **env_vars},
+        )
+
+    def test_env_argument_selects_the_stack(self) -> None:
+        result = self._resolve("ENV=local")
+        self.assertEqual((result.returncode, result.stdout), (0, "env=local\n"), result.stderr)
+
+    def test_leftover_bridge_env_exits_even_when_env_is_given(self) -> None:
+        cases: list[list[str]] = [[], ["ENV=local"]]
+        for make_args in cases:
+            with self.subTest(make_args=make_args):
+                result = self._resolve(*make_args, BRIDGE_ENV="local")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("BRIDGE_ENV was renamed to CLI_ENV", result.stderr)
+
+    def test_empty_bridge_env_is_ignored(self) -> None:
+        result = self._resolve(BRIDGE_ENV="", CLI_ENV="local")
+        self.assertEqual((result.returncode, result.stdout), (0, "env=local\n"), result.stderr)
+
 
 class TestCallBridgeApi(unittest.TestCase):
     def _called_url(self, **env_vars: str) -> str:
@@ -55,9 +102,11 @@ class TestCallBridgeApi(unittest.TestCase):
             self._called_url(CLI_ENV="prod"), "https://trade.example.com/ibkr/order",
         )
 
-    def test_unknown_env_exits_before_any_request(self) -> None:
-        with unittest.mock.patch.dict(os.environ, {"CLI_ENV": "locl"}, clear=True), \
-             unittest.mock.patch("urllib.request.urlopen") as urlopen, \
-             self.assertRaises(SystemExit):
-            call_bridge_api("/ibkr/order")
-        urlopen.assert_not_called()
+    def test_rejected_env_exits_before_any_request(self) -> None:
+        for env_vars in ({"CLI_ENV": "locl"}, {"BRIDGE_ENV": "local"}):
+            with self.subTest(env_vars=env_vars), \
+                 unittest.mock.patch.dict(os.environ, env_vars, clear=True), \
+                 unittest.mock.patch("urllib.request.urlopen") as urlopen:
+                with self.assertRaises(SystemExit):
+                    call_bridge_api("/ibkr/order")
+                urlopen.assert_not_called()
