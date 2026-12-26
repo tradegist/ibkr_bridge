@@ -68,7 +68,7 @@ typecheck: ## Run mypy strict type checking
 	MYPYPATH=services/bridge $(PYTHON) -m mypy services/bridge/
 	$(PYTHON) -m mypy services/shared/
 	$(PYTHON) -m mypy schema_gen.py gen_python_types.py gen_ts_barrels.py
-	$(PYTHON) -m mypy --follow-imports=silent cli/test_cli.py cli/core/test_sync.py
+	$(PYTHON) -m mypy --follow-imports=silent cli/test_cli.py cli/core/secret_files.py cli/core/test_secret_files.py cli/core/test_sync.py
 	$(PYTHON) -m mypy types/python/ibkr_bridge_types/
 	$(TSC) --noEmit -p types/typescript/
 

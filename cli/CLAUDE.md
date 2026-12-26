@@ -130,6 +130,8 @@ python3 -m cli order -5 TSLA LMT 250.00
 - **`.deployed-sha`** is the only server-side file inside the project directory. Written by `cli/core/sync.py` after each `--local-files` sync; excluded from rsync `--delete`. Records the deployed commit SHA.
 - **rsync exclusions:** `.git/`, `.env`, `.env.droplet`, `.env.test`, `.deployed-sha`, and everything in `.gitignore`.
 - **Built artifacts — `CoreConfig.build_artifacts_fn` + `artifact_dirs`.** A generic hook shared with `relayport` (which ships its web console bundle this way); **unused here**, both default to off. When set, `_run_checks` runs the build as its last step — before anything is transferred or provisioned — and `_sync_local_files` sends each listed gitignored directory with its own rsync after the main one. Nothing is built on the droplet.
+- **Secret files — `CoreConfig.secret_dir`, `secret_files_fn`, `check_droplet_secret_files_fn`** (`core/secret_files.py`). A generic hook shared with `relayport` (which pushes its encryption key this way); **unused here**, all default to off. When set, deploy, sync and resume check the local files, compare them with the droplet's before anything is transferred, and push them before the services start.
+- **`pre_sync_hook` runs on `make sync` and `make deploy`**, through `cli.core.pre_sync_checks`, which prints its warnings last.
 
 ## Docker
 
