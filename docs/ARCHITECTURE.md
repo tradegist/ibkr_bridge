@@ -30,7 +30,7 @@ docker-compose.shared-network.yml  # Marks SHARED_NETWORK as external
 docker-compose.local.yml           # Local dev override (direct port access, no TLS)
 docker-compose.test.yml            # Test stack override (paper mode, no Caddy/noVNC)
 cli/
-  __init__.py                      # Project-specific CoreConfig, helpers, bridge_api
+  __init__.py                      # Project-specific CoreConfig, helpers, call_bridge_api
   __main__.py                      # Entry point (lazy dispatch via importlib)
   order.py                         # Place an order via CLI
   core/                            # Project-agnostic (reusable across projects)

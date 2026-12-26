@@ -1,7 +1,7 @@
 import argparse
 import json
 
-from cli import bridge_api
+from cli import call_bridge_api
 from cli.core import die, load_env
 
 
@@ -55,5 +55,5 @@ def run(args: argparse.Namespace) -> None:
     print(f"Placing order: {action} {abs_qty} {symbol} {order_type}"
           f"{price_str} ({currency}/{exchange}){flags_str}")
 
-    data = bridge_api("/ibkr/order", data=payload)
+    data = call_bridge_api("/ibkr/order", data=payload)
     print(json.dumps(data, indent=4))

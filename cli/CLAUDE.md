@@ -30,6 +30,7 @@ Templates live in `env_examples/`. `make setup` auto-copies `env_examples/env` �
 - **`docker-compose.local.yml`** adds bind mounts that shadow the `COPY`'d files in the image with your local source tree (`:ro`). Code changes are visible on container restart — no rebuild needed.
 - **`make sync` respects `DEFAULT_CLI_ENV`.** `local` → restart local compose stack. `prod` (default) → full CLI sync to the droplet. Override per-command with `ENV=local` or `ENV=prod`.
 - **`make logs` also respects `DEFAULT_CLI_ENV`.** `make logs S=bridge` streams local container logs when local, droplet logs when prod.
+- **The target stack is read in one place and validated.** `cli.get_cli_env()` returns `local` or `prod` from `CLI_ENV` (set per command by the Makefile from `ENV=`), then `DEFAULT_CLI_ENV`, then `prod`; any other value exits, and `_RESOLVE_ENV` in the Makefile rejects it too. Both also reject a non-empty `BRIDGE_ENV`, the old name of `CLI_ENV`. A typo must never fall through to the droplet — `make order` places a real order. `call_bridge_api()` calls that stack's HTTP API.
 
 ## CoreConfig (project-specific values)
 
@@ -90,6 +91,11 @@ Controlled by `DEPLOY_MODE` in `.env.droplet` (required, validated before any de
 - Plain `make sync` (without `LOCAL_FILES=1`) does not trigger the check — only file-syncing deploys do.
 - **Run on demand:** `make sanity-check-deployment` (or `python3 -m cli sanity-check-deployment`) runs the same check without a sync/deploy. Useful for ad-hoc "is the droplet OK right now?" probes. **Ignores `SKIP_POST_DEPLOY_CHECK` and `--skip-post-check`** — the operator explicitly invoked the command, so both opt-outs are bypassed; only `claude not on PATH` will skip.
 
+## Tests
+
+- **Unit tests follow the `services/` conventions** ([services/CLAUDE.md](../services/CLAUDE.md), "Test File Convention"): colocated with the code (`core/sync.py` → `core/test_sync.py`), `unittest.mock` scoped to the test. `cli` is in pytest's `testpaths`, so `make test` runs them.
+- **Do not name a command module `test_*.py`:** pytest would import it as a test module.
+
 ## Build & Deploy commands
 
 ```bash
@@ -123,6 +129,7 @@ python3 -m cli order -5 TSLA LMT 250.00
 - **When adding new runtime data**, create a Docker named volume in `docker-compose.yml` and mount it. Never write to a path inside `/opt/ibkr-bridge/`.
 - **`.deployed-sha`** is the only server-side file inside the project directory. Written by `cli/core/sync.py` after each `--local-files` sync; excluded from rsync `--delete`. Records the deployed commit SHA.
 - **rsync exclusions:** `.git/`, `.env`, `.env.droplet`, `.env.test`, `.deployed-sha`, and everything in `.gitignore`.
+- **Built artifacts — `CoreConfig.build_artifacts_fn` + `artifact_dirs`.** A generic hook shared with `relayport` (which ships its web console bundle this way); **unused here**, both default to off. When set, `_run_checks` runs the build as its last step — before anything is transferred or provisioned — and `_sync_local_files` sends each listed gitignored directory with its own rsync after the main one. Nothing is built on the droplet.
 
 ## Docker
 

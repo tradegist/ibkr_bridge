@@ -12,7 +12,8 @@ E2E_ENV = .env.test
 E2E_COMPOSE = docker compose -f docker-compose.yml -f docker-compose.test.yml -p $(PROJECT)-test --env-file $(E2E_ENV)
 E2E_COMPOSE_DOWN = docker compose -f docker-compose.yml -f docker-compose.test.yml -p $(PROJECT)-test --env-file $(E2E_ENV)
 LOCAL_COMPOSE = docker compose -f docker-compose.yml -f docker-compose.local.yml
-_RESOLVE_ENV = . ./.env 2>/dev/null; . ./.env.droplet 2>/dev/null; env="$${BRIDGE_ENV:-$${DEFAULT_CLI_ENV:-prod}}"; [ -n "$(ENV)" ] && env="$(ENV)";
+_LOAD_ENV_FILES = . ./.env 2>/dev/null; . ./.env.droplet 2>/dev/null;
+_RESOLVE_ENV = $(_LOAD_ENV_FILES) if [ -n "$$BRIDGE_ENV" ]; then echo "BRIDGE_ENV was renamed to CLI_ENV: unset it and use ENV=local or ENV=prod instead" >&2; exit 1; fi; env="$${CLI_ENV:-$${DEFAULT_CLI_ENV:-prod}}"; [ -n "$(ENV)" ] && env="$(ENV)"; case "$$env" in local|prod) ;; *) echo "Invalid ENV / CLI_ENV / DEFAULT_CLI_ENV '$$env': must be local or prod" >&2; exit 1 ;; esac;
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-12s %s\n", $$1, $$2}'
@@ -51,7 +52,7 @@ sync: ## Push .env + restart (S=service B=1 LOCAL_FILES=1 SKIP_E2E=1 SKIP_POST_C
 
 order: ## Place a stock order (e.g. make order Q=2 SYM=TSLA T=MKT [P=] [CUR=EUR] [EX=LSE] [TIF=GTC] [RTH=1] [ENV=local])
 	@$(_RESOLVE_ENV) \
-	BRIDGE_ENV=$$env $(PYTHON) -m cli order $(Q) $(SYM) $(T) $(P) $(if $(CUR),--currency $(CUR)) $(if $(EX),--exchange $(EX)) $(if $(TIF),--tif $(TIF)) $(if $(RTH),--outside-rth)
+	CLI_ENV=$$env $(PYTHON) -m cli order $(Q) $(SYM) $(T) $(P) $(if $(CUR),--currency $(CUR)) $(if $(EX),--exchange $(EX)) $(if $(TIF),--tif $(TIF)) $(if $(RTH),--outside-rth)
 
 types: ## Regenerate TypeScript + Python types from Pydantic models
 	PYTHONPATH=services/bridge $(PYTHON) schema_gen.py bridge_models > types/typescript/http/types.schema.json
@@ -67,6 +68,7 @@ typecheck: ## Run mypy strict type checking
 	MYPYPATH=services/bridge $(PYTHON) -m mypy services/bridge/
 	$(PYTHON) -m mypy services/shared/
 	$(PYTHON) -m mypy schema_gen.py gen_python_types.py gen_ts_barrels.py
+	$(PYTHON) -m mypy --follow-imports=silent cli/test_cli.py cli/core/test_sync.py
 	$(PYTHON) -m mypy types/python/ibkr_bridge_types/
 	$(TSC) --noEmit -p types/typescript/
 
