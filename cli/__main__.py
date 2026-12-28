@@ -8,6 +8,7 @@ from cli.core import CORE_MODULES, register_parsers
 
 # Project-specific command → module mapping
 _PROJECT_MODULES: dict[str, str] = {
+    "check-local-env": "cli.check_local_env",
     "order": "cli.order",
 }
 
@@ -23,6 +24,9 @@ def main() -> None:
     register_parsers(sub)
 
     # ── Project-specific commands ──
+    sub.add_parser("check-local-env",
+                   help="Check that .env.local sets what the local stack needs")
+
     p = sub.add_parser("order", help="Place a stock order")
     p.add_argument("quantity", type=int, help="Positive=BUY, negative=SELL")
     p.add_argument("symbol", help="Ticker symbol")

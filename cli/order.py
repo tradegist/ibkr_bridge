@@ -1,12 +1,14 @@
 import argparse
 import json
 
-from cli import call_bridge_api
-from cli.core import die, load_env
+from cli import call_bridge_api, get_cli_env
+from cli.core import die
+from cli.env_files import load_env_of_stack
 
 
 def run(args: argparse.Namespace) -> None:
-    load_env()
+    cli_env = get_cli_env()
+    load_env_of_stack(cli_env)
 
     qty: int = args.quantity
     symbol: str = args.symbol
@@ -39,8 +41,8 @@ def run(args: argparse.Namespace) -> None:
         "outsideRth": outside_rth,
     }
 
-    if order_type == "LMT":
-        order["lmtPrice"] = limit_price  # validated non-None above
+    if order_type == "LMT" and limit_price is not None:
+        order["lmtPrice"] = limit_price
 
     payload = {"contract": contract, "order": order}
 
@@ -55,5 +57,5 @@ def run(args: argparse.Namespace) -> None:
     print(f"Placing order: {action} {abs_qty} {symbol} {order_type}"
           f"{price_str} ({currency}/{exchange}){flags_str}")
 
-    data = call_bridge_api("/ibkr/order", data=payload)
+    data = call_bridge_api("/ibkr/order", cli_env=cli_env, data=payload)
     print(json.dumps(data, indent=4))

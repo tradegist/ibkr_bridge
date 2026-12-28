@@ -48,7 +48,7 @@ This project (`ibkr_bridge`) and its sibling project `relayport` share the same 
 - **No email addresses or personal info.** Never write real names, emails, or IBKR account IDs in committed files.
 - **No developer-machine paths.** Never write absolute paths like `/Users/john/…` or `C:\Users\john\…` in committed files. Reference sibling projects by name only.
 - **No logging of secrets or sensitive operational data.** Never `log.info()` tokens, passwords, API keys, account IDs, IPs, or domains. Log actions and outcomes, not credential values. Prefer counts, symbols, statuses over full objects.
-- **`.env`, `.env.droplet`, `.env.test`, `*.tfvars` are gitignored.** Never commit them. Use `env_examples/` templates with placeholder values.
+- **`.env`, `.env.droplet`, `.env.local`, `.env.test`, `*.tfvars` are gitignored.** Never commit them. Use `env_examples/` templates with placeholder values.
 - **Terraform state is gitignored** — `terraform.tfstate` contains SSH keys and IPs.
 - **Auth middleware must reject empty `API_TOKEN`.** `hmac.compare_digest("", "")` returns `True`, so an empty `API_TOKEN` silently disables auth. The middleware checks `if not api_token: return HTTP 500` **before** `compare_digest`. `API_TOKEN` is in `required_env` for standalone deploy, where the CLI blocks deployment if missing; sync/shared deploy rely on correct `.env` contents rather than explicit `required_env` validation.
 

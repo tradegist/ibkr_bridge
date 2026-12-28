@@ -17,13 +17,14 @@ Any change to `cli/core/deploy.py`, `cli/core/destroy.py`, or `cli/core/sync.py`
 
 ## Environment files
 
-Configuration is split into three env files to separate concerns:
+Configuration is split into four env files to separate concerns:
 
 - **`.env`** — Server/runtime config that the bridge container reads: `TWS_USERID`, `TWS_PASSWORD`, `API_TOKEN`, `VNC_SERVER_PASSWORD`, `SITE_DOMAIN`, `VNC_DOMAIN`, `JAVA_HEAP_SIZE`, `TRADING_MODE`, plus `SHARED_NETWORK` when shared-mode (kept here so a manual `docker compose up` on the droplet finds it). **Pushed to the droplet** by `make sync` / `make deploy` via `scp`.
 - **`.env.droplet`** — CLI-only deployment config, **never pushed** to the droplet (excluded from rsync, never `scp`'d). Holds `DEPLOY_MODE`, `DO_API_TOKEN`, `DROPLET_IP`, `SSH_KEY`, `DROPLET_SIZE`, `DEFAULT_CLI_ENV`. Only read by `cli/` and the Makefile. `DEPLOY_MODE` *may* also be set in `.env` (CLI loads both into `os.environ`, see `cli/core/__init__.py::deploy_mode`), but the templated home is `.env.droplet`.
+- **`.env.local`** — Everything the local stack reads: none of the other files reaches it. Never pushed. See "Local development" below.
 - **`.env.test`** — E2E test config (paper-account TWS credentials). Used only in `docker-compose.test.yml`.
 
-Templates live in `env_examples/`. `make setup` auto-copies `env_examples/env` → `.env` and `env_examples/env.droplet` → `.env.droplet` if missing. **`.env.test` is intentionally not auto-created** — `make setup` only prints a NOTE; the operator must `cp env_examples/env.test .env.test` and set real paper credentials before running E2E.
+Templates live in `env_examples/`. `make setup` auto-copies `env_examples/env` → `.env`, `env_examples/env.droplet` → `.env.droplet` and `env_examples/env.local` → `.env.local` if missing. **`.env.test` is intentionally not auto-created** — `make setup` only prints a NOTE; the operator must `cp env_examples/env.test .env.test` and set real paper credentials before running E2E.
 
 ## Local development
 
@@ -32,9 +33,16 @@ Templates live in `env_examples/`. `make setup` auto-copies `env_examples/env` �
 - **`make setup`** creates `.venv` (if missing), installs all deps (`requirements-dev.txt` + `services/bridge/requirements.txt`), and writes a `.pth` file (`ibkr-bridge.pth`) adding `services/bridge/` to `sys.path` so `from bridge_models import ...`, `from client import ...`, `from bridge_routes import ...` work without `PYTHONPATH`.
 - **`.venv/` is gitignored.**
 - **`docker-compose.local.yml`** adds bind mounts that shadow the `COPY`'d files in the image with your local source tree (`:ro`). Code changes are visible on container restart — no rebuild needed.
-- **`make sync` respects `DEFAULT_CLI_ENV`.** `local` → restart local compose stack. `prod` (default) → full CLI sync to the droplet. Override per-command with `ENV=local` or `ENV=prod`.
+- **The local stack reads `.env.local` and nothing else (MANDATORY).** No value of `.env` or `.env.droplet` may reach it: with the production login, the local gateway takes over the droplet's IBKR session and `make order ENV=local` trades on that account. `cli/test_env_files.py` checks this with made-up files. Three things keep it true:
+  - `--env-file .env.local` in every Compose command, through `LOCAL_COMPOSE` in the Makefile: never spell the command out elsewhere. Left out, Compose reads `.env`.
+  - `env_files.load_env_of_stack(stack)` in every CLI command that can target the local stack, instead of `load_env()`.
+  - `_RESOLVE_ENV` loads the production files in a subshell, only to read `DEFAULT_CLI_ENV`. Compose prefers an exported variable to its env file, so no other value may stay in the recipe's shell.
+- **`.env.local` must set every variable `docker-compose.yml` marks `:?`** (`REQUIRED_LOCAL_VARS` in `cli/env_files.py`). `check-local-env` stops every local target when one is missing and names it. `make local-up` and `make local-down` create a missing file from the template, and never change an existing one.
+- **The template (`env_examples/env.local`) sets `TRADING_MODE=paper` and leaves the login, the API token and the VNC password empty.** A value published in the repo would be known to everyone, and the token places orders.
+- **The local stack publishes its ports on `127.0.0.1` only (MANDATORY).** The API places orders and the VNC page controls the gateway: a port of `docker-compose.local.yml` written without the `127.0.0.1:` prefix listens on every network interface. `cli/test_env_files.py` checks every port of the file. Another project's container reaches the local bridge through the `relay-local` network (`bridge:5000`), or through `host.docker.internal` on Docker Desktop.
+- **`make sync` respects `DEFAULT_CLI_ENV`.** `local` → restart local compose stack (a changed `.env.local` needs `make local-up`, which recreates the containers). `prod` (default) → full CLI sync to the droplet. Override per-command with `ENV=local` or `ENV=prod`.
 - **`make logs` also respects `DEFAULT_CLI_ENV`.** `make logs S=bridge` streams local container logs when local, droplet logs when prod.
-- **The target stack is read in one place and validated.** `cli.get_cli_env()` returns `local` or `prod` from `CLI_ENV` (set per command by the Makefile from `ENV=`), then `DEFAULT_CLI_ENV`, then `prod`; any other value exits, and `_RESOLVE_ENV` in the Makefile rejects it too. Both also reject a non-empty `BRIDGE_ENV`, the old name of `CLI_ENV`. A typo must never fall through to the droplet — `make order` places a real order. `call_bridge_api()` calls that stack's HTTP API.
+- **The target stack is read in one place and validated.** `cli.get_cli_env()` returns `local` or `prod` from `CLI_ENV` (set per command by the Makefile from `ENV=`), then `DEFAULT_CLI_ENV` (`.env.droplet`, `.env`, then the environment), then `prod`; any other value exits, and `_RESOLVE_ENV` in the Makefile rejects it too. Both also reject a non-empty `BRIDGE_ENV`, the old name of `CLI_ENV`. A typo must never fall through to the droplet — `make order` places a real order. `call_bridge_api(cli_env=…)` calls that stack's HTTP API.
 
 ## CoreConfig (project-specific values)
 
@@ -132,7 +140,7 @@ python3 -m cli order -5 TSLA LMT 250.00
 - **Invariant: the project directory (`/opt/ibkr-bridge/`) contains only source files.** No service or container may write into the project directory. All runtime-generated data (databases, caches, certificates) MUST use Docker named volumes (e.g. `caddy-data:/data`). Docker volumes live under `/var/lib/docker/volumes/`, safe from rsync `--delete`.
 - **When adding new runtime data**, create a Docker named volume in `docker-compose.yml` and mount it. Never write to a path inside `/opt/ibkr-bridge/`.
 - **`.deployed-sha`** is the only server-side file inside the project directory. Written by `cli/core/sync.py` after each `--local-files` sync; excluded from rsync `--delete`. Records the deployed commit SHA.
-- **rsync exclusions:** `.git/`, `.env`, `.env.droplet`, `.env.test`, `.deployed-sha`, and everything in `.gitignore`.
+- **rsync exclusions:** `.git/`, `.env`, `.env.droplet`, `.env.test`, `.deployed-sha`, and everything in `.gitignore`, which is what keeps `.env.local` off the droplet.
 - **Built artifacts — `CoreConfig.build_artifacts_fn` + `artifact_dirs`.** A generic hook shared with `relayport` (which ships its web console bundle this way); **unused here**, both default to off. When set, `_run_checks` runs the build as its last step — before anything is transferred or provisioned — and `_sync_local_files` sends each listed gitignored directory with its own rsync after the main one. Nothing is built on the droplet.
 - **Secret files — `CoreConfig.secret_dir`, `secret_files_fn`, `check_droplet_secret_files_fn`** (`core/secret_files.py`). A generic hook shared with `relayport` (which pushes its encryption key this way); **unused here**, all default to off. When set, deploy, sync and resume check the local files, compare them with the droplet's before anything is transferred, and push them before the services start.
 - **`pre_sync_hook` runs on `make sync` and `make deploy`**, through `cli.core.pre_sync_checks`, which prints its warnings last.

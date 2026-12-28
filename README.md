@@ -354,10 +354,10 @@ VNC_BASIC_AUTH_HASH=$2y$05$...
 
 ### Local development
 
-Run the stack locally without TLS or Caddy:
+Run the stack locally without TLS or Caddy. It has its own settings in [`.env.local`](#envlocal--local-stack-never-pushed) and reads nothing from `.env`, so it never logs in to your production account:
 
 ```bash
-make local-up     # build and start all services
+make local-up     # build and start all services (the first run creates .env.local for you to fill in)
 make local-down   # stop and remove
 ```
 
@@ -368,6 +368,8 @@ Endpoints after startup:
 | REST API | http://localhost:15101/health |
 | VNC      | http://localhost:15100        |
 
+These ports listen on `127.0.0.1` only: another device on your network cannot open them.
+
 #### Updating the local stack after code changes
 
 `docker-compose.local.yml` adds read-only bind mounts that shadow the baked-in image files with your local source tree. Code changes are visible on container restart — no rebuild needed:
@@ -376,11 +378,11 @@ Endpoints after startup:
 make sync ENV=local          # restart all containers
 ```
 
-`make local-up` is only needed for the initial build or after changing `requirements.txt` / Dockerfile.
+`make local-up` is only needed for the initial build or after changing `.env.local`, `requirements.txt` or the Dockerfile.
 
 ## Configuration
 
-Configuration is split into two files to separate container config from CLI-only deployment config.
+Configuration is split into two files to separate container config from CLI-only deployment config. A third, `.env.local`, replaces both for the local stack.
 
 `make setup` copies the templates from `env_examples/` automatically on first run.
 
@@ -422,6 +424,20 @@ The name reflects its origin (droplet infrastructure config) but its scope is br
 | `DEFAULT_CLI_ENV` | No       | `prod`               | Default CLI target: `prod` (HTTPS via `SITE_DOMAIN`) or `local` (localhost:15101)                     |
 
 \* `DO_API_TOKEN` is required for standalone mode only (first deploy). `DROPLET_IP` is set automatically by Terraform output in standalone, or provided by the host in shared mode.
+
+### `.env.local` — local stack (never pushed)
+
+The only env file of the local stack: `make local-up`, and every command with `ENV=local`. Nothing in `.env` or `.env.droplet` reaches it, except that `DEFAULT_CLI_ENV` still picks the stack a command targets. `make setup` and `make local-up` create it from `env_examples/env.local` when it is missing; the local commands stop and name what it lacks.
+
+| Variable                      | Template value | Description                                                                                       |
+| ----------------------------- | -------------- | ------------------------------------------------------------------------------------------------- |
+| `TWS_USERID`, `TWS_PASSWORD`  | (empty)        | Login of an IBKR **paper** account. The gateway takes the session over from any other using the same username, so do not use the droplet's login, or the one of `.env.test` while the E2E stack runs. |
+| `TRADING_MODE`                | `paper`        | With `live`, orders placed through the local stack are real                                       |
+| `VNC_SERVER_PASSWORD`         | (empty)        | Password of the local VNC page                                                                    |
+| `API_TOKEN`                   | (empty)        | Bearer token of the local `/ibkr/*` endpoints (`openssl rand -hex 32`)                            |
+| `VNC_DOMAIN`, `SITE_DOMAIN`   | `unused`       | Not used locally, but `docker-compose.yml` refuses to start without them                          |
+
+Any other variable of `.env` can be added. Run `make local-up` after a change.
 
 ## Domains & HTTPS
 
@@ -646,6 +662,8 @@ Types are auto-generated from the Pydantic models via `make types`. The package 
 ├── cli/                           # Python CLI (replaces shell scripts)
 │   ├── __init__.py                # Project-specific config (CoreConfig, helpers)
 │   ├── __main__.py                # Entry point (python3 -m cli <command>)
+│   ├── env_files.py               # Which env files each stack reads
+│   ├── check_local_env.py         # Check that .env.local is complete
 │   ├── order.py                   # Place an order via CLI
 │   └── core/                      # Project-agnostic (reusable across projects)
 │       ├── __init__.py            # CoreConfig dataclass, generic helpers
@@ -656,7 +674,8 @@ Types are auto-generated from the Pydantic models via `make types`. The package 
 │       └── sync.py                # rsync files + pre-deploy checks + restart
 ├── env_examples/                  # Configuration templates (make setup copies to .<name>)
 │   ├── env                        # App config template (.env)
-│   └── env.droplet                # CLI-only deployment config template (.env.droplet)
+│   ├── env.droplet                # CLI-only deployment config template (.env.droplet)
+│   └── env.local                  # Local stack config template (.env.local)
 ├── docker-compose.yml                # Container orchestration (6 services)
 ├── docker-compose.shared.yml         # Shared-mode overlay (disables Caddy)
 ├── docker-compose.shared-network.yml # Marks SHARED_NETWORK as external (CLI pre-creates)

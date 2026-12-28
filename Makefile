@@ -1,4 +1,4 @@
-.PHONY: setup deploy destroy pause resume sync sanity-check-deployment order types test typecheck lint e2e e2e-up e2e-run e2e-down local-up local-down logs stats gateway ssh help
+.PHONY: setup deploy destroy pause resume sync sanity-check-deployment order types test typecheck lint e2e e2e-up e2e-run e2e-down check-local-env local-up local-down logs stats gateway ssh help
 
 PROJECT = ibkr-bridge
 PYTHON ?= .venv/bin/python3
@@ -11,9 +11,16 @@ TSC = npx --yes -p typescript@$(TYPESCRIPT_VERSION) tsc
 E2E_ENV = .env.test
 E2E_COMPOSE = docker compose -f docker-compose.yml -f docker-compose.test.yml -p $(PROJECT)-test --env-file $(E2E_ENV)
 E2E_COMPOSE_DOWN = docker compose -f docker-compose.yml -f docker-compose.test.yml -p $(PROJECT)-test --env-file $(E2E_ENV)
-LOCAL_COMPOSE = docker compose -f docker-compose.yml -f docker-compose.local.yml
-_LOAD_ENV_FILES = . ./.env 2>/dev/null; . ./.env.droplet 2>/dev/null;
-_RESOLVE_ENV = $(_LOAD_ENV_FILES) if [ -n "$$BRIDGE_ENV" ]; then echo "BRIDGE_ENV was renamed to CLI_ENV: unset it and use ENV=local or ENV=prod instead" >&2; exit 1; fi; env="$${CLI_ENV:-$${DEFAULT_CLI_ENV:-prod}}"; [ -n "$(ENV)" ] && env="$(ENV)"; case "$$env" in local|prod) ;; *) echo "Invalid ENV / CLI_ENV / DEFAULT_CLI_ENV '$$env': must be local or prod" >&2; exit 1 ;; esac;
+# The only env file of the local stack (see env_examples/env.local).
+LOCAL_ENV = .env.local
+# --env-file is what Compose fills the ${VAR} of the compose files from. Left
+# out, it reads .env, and the local gateway logs in to the production account.
+LOCAL_COMPOSE = docker compose -f docker-compose.yml -f docker-compose.local.yml --env-file $(LOCAL_ENV)
+_LOAD_ENV_FILES = for f in .env .env.droplet; do if [ -f "$$f" ]; then . "./$$f" >/dev/null 2>&1; fi; done;
+# Sets $$env to the stack a target works on. The production files are loaded in
+# a subshell, so that none of their values stays in the recipe's shell: Compose
+# prefers an exported variable to its --env-file.
+_RESOLVE_ENV = env="$$($(_LOAD_ENV_FILES) if [ -n "$$BRIDGE_ENV" ]; then echo "BRIDGE_ENV was renamed to CLI_ENV: unset it and use ENV=local or ENV=prod instead" >&2; exit 1; fi; echo "$${CLI_ENV:-$${DEFAULT_CLI_ENV:-prod}}")" || exit 1; [ -n "$(ENV)" ] && env="$(ENV)"; case "$$env" in local|prod) ;; *) echo "Invalid ENV / CLI_ENV / DEFAULT_CLI_ENV '$$env': must be local or prod" >&2; exit 1 ;; esac;
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-12s %s\n", $$1, $$2}'
@@ -22,7 +29,7 @@ setup: ## Create .venv and install all dependencies
 	@test -d .venv || python3 -m venv .venv
 	.venv/bin/pip install -r requirements-dev.txt -r services/bridge/requirements.txt
 	@echo "$(CURDIR)/services/bridge" > $$(find .venv/lib -name site-packages -type d)/$(PROJECT).pth
-	@for f in env env.droplet; do \
+	@for f in env env.droplet env.local; do \
 		[ -f ".$$f" ] || { cp env_examples/$$f .$$f && echo "  Created .$$f from env_examples/$$f — fill in your values"; }; \
 	done
 	@[ -f .env.test ] || echo "  NOTE: .env.test not auto-created — cp env_examples/env.test .env.test and set real paper-account TWS_* values before running E2E tests."
@@ -45,6 +52,7 @@ sanity-check-deployment: ## Run the claude sanity check against the droplet
 sync: ## Push .env + restart (S=service B=1 LOCAL_FILES=1 SKIP_E2E=1 SKIP_POST_CHECK=1 ENV=local)
 	@$(_RESOLVE_ENV) \
 	if [ "$$env" = "local" ]; then \
+		$(PYTHON) -m cli check-local-env || exit 1; \
 		$(LOCAL_COMPOSE) restart; \
 	else \
 		$(PYTHON) -m cli sync $(S) $(if $(LOCAL_FILES),--local-files) $(if $(B),--build) $(if $(SKIP_E2E),--skip-e2e) $(if $(SKIP_POST_CHECK),--skip-post-check); \
@@ -68,7 +76,7 @@ typecheck: ## Run mypy strict type checking
 	MYPYPATH=services/bridge $(PYTHON) -m mypy services/bridge/
 	$(PYTHON) -m mypy services/shared/
 	$(PYTHON) -m mypy schema_gen.py gen_python_types.py gen_ts_barrels.py
-	$(PYTHON) -m mypy --follow-imports=silent cli/test_cli.py cli/core/secret_files.py cli/core/test_secret_files.py cli/core/test_sync.py
+	$(PYTHON) -m mypy --follow-imports=silent cli/order.py cli/env_files.py cli/check_local_env.py cli/conftest.py cli/test_cli.py cli/test_env_files.py cli/core/secret_files.py cli/core/test_secret_files.py cli/core/test_sync.py
 	$(PYTHON) -m mypy types/python/ibkr_bridge_types/
 	$(TSC) --noEmit -p types/typescript/
 
@@ -126,21 +134,32 @@ e2e: ## Run E2E tests (starts/stops stack automatically)
 	if [ "$$was_up" = "false" ]; then $(MAKE) e2e-down; fi; \
 	exit $$ret
 
-local-up: ## Start full stack locally (no TLS, direct port access)
+$(LOCAL_ENV):
+	@cp env_examples/env.local $@
+	@echo "  Created $@ from env_examples/env.local — fill in your values"
+
+# Creates $(LOCAL_ENV) when it is missing. An existing one is never changed: the
+# check names what it lacks.
+check-local-env: $(LOCAL_ENV)
+	@$(PYTHON) -m cli check-local-env
+
+local-up: check-local-env ## Start full stack locally (no TLS, direct port access)
 	$(LOCAL_COMPOSE) up -d --build
 	@echo ""
 	@echo "  REST API: http://localhost:15101/health"
 	@echo "  VNC:      http://localhost:15100"
 	@echo ""
 
-local-down: ## Stop local stack
+local-down: check-local-env ## Stop local stack
 	$(LOCAL_COMPOSE) down
 
 logs: ## Stream service logs (S=service ENV=local)
 	@$(_RESOLVE_ENV) \
 	if [ "$$env" = "local" ]; then \
+		$(PYTHON) -m cli check-local-env || exit 1; \
 		$(LOCAL_COMPOSE) logs -f $(S); \
 	else \
+		$(_LOAD_ENV_FILES) \
 		[ -n "$$DROPLET_IP" ] || { echo "Error: DROPLET_IP not set — run 'make deploy' first"; exit 1; }; \
 		ssh -i $${SSH_KEY:-~/.ssh/$(PROJECT)} root@$$DROPLET_IP \
 			"cd /opt/$(PROJECT) && docker compose logs -f --tail=200 $(S)"; \
@@ -149,8 +168,10 @@ logs: ## Stream service logs (S=service ENV=local)
 stats: ## Show container resource usage
 	@$(_RESOLVE_ENV) \
 	if [ "$$env" = "local" ]; then \
+		$(PYTHON) -m cli check-local-env || exit 1; \
 		docker stats --no-stream $$($(LOCAL_COMPOSE) ps -q); \
 	else \
+		$(_LOAD_ENV_FILES) \
 		[ -n "$$DROPLET_IP" ] || { echo "Error: DROPLET_IP not set — run 'make deploy' first"; exit 1; }; \
 		ssh -i $${SSH_KEY:-~/.ssh/$(PROJECT)} root@$$DROPLET_IP \
 			"docker stats --no-stream"; \
