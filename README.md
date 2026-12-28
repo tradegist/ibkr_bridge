@@ -368,6 +368,8 @@ Endpoints after startup:
 | REST API | http://localhost:15101/health |
 | VNC      | http://localhost:15100        |
 
+These ports listen on `127.0.0.1` only: another device on your network cannot open them.
+
 #### Updating the local stack after code changes
 
 `docker-compose.local.yml` adds read-only bind mounts that shadow the baked-in image files with your local source tree. Code changes are visible on container restart — no rebuild needed:

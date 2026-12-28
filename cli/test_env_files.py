@@ -180,6 +180,33 @@ class TestMakefile(EnvFilesTestCase):
                 self.assertIn("API_TOKEN=exported", calls)
                 self.assertNotIn(_PRODUCTION, calls)
 
+    def test_local_order_is_given_to_the_cli_as_local_without_a_production_value(self) -> None:
+        """Without CLI_ENV=local the CLI follows DEFAULT_CLI_ENV: the order goes to the droplet."""
+        python = self.project_dir / "bin/python"
+        python.write_text(f'#!/bin/sh\n{{ echo "python $*"; env; }} >> "{self.calls}"\n')
+        python.chmod(0o755)
+        result = subprocess.run(
+            ["make", "order", "ENV=local", "Q=1", "SYM=AAPL", "T=MKT", f"PYTHON={python}"],
+            cwd=self.project_dir, env={"PATH": _DOCKER_ENV["PATH"], "API_TOKEN": "exported"},
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text()
+        self.assertEqual(re.findall(r"^python .*$", calls, re.MULTILINE), ["python -m cli order 1 AAPL MKT"])
+        self.assertIn("\nCLI_ENV=local\n", calls)
+        self.assertIn("API_TOKEN=exported", calls)
+        self.assertNotIn(_PRODUCTION, calls)
+
+
+class TestLocalComposeFile(unittest.TestCase):
+    def test_every_port_is_published_on_this_machine_only(self) -> None:
+        """The API places orders, and the VNC page controls the gateway."""
+        compose_file = (PROJECT_DIR / "docker-compose.local.yml").read_text()
+        published_ports = re.findall(r'^\s+- "([^"]*\d+:\d+)"$', compose_file, re.MULTILINE)
+        self.assertEqual(len(published_ports), 3)
+        for published_port in published_ports:
+            self.assertTrue(published_port.startswith("127.0.0.1:"), published_port)
+
 
 @unittest.skipUnless(_has_docker_compose(), "needs Docker Compose")
 class TestLocalStack(EnvFilesTestCase):

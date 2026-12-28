@@ -2,17 +2,19 @@
 # Bind mounts shadow the baked-in COPY so code changes are visible on restart.
 # Every ${VAR} of docker-compose.yml is filled from .env.local, given with
 # --env-file. Left out, Compose reads .env: the production account.
+# The ports are published on 127.0.0.1 only: the API places orders and the VNC
+# page controls the gateway, so neither may be reachable from the network.
 # Usage: see LOCAL_COMPOSE in the Makefile.
 
 services:
   novnc:
     platform: linux/amd64
     ports:
-      - "15100:8080"
+      - "127.0.0.1:15100:8080"
 
   bridge:
     ports:
-      - "15101:5000"
+      - "127.0.0.1:15101:5000"
     volumes:
       - ./services/bridge/main.py:/app/main.py:ro
       - ./services/bridge/bridge_models.py:/app/bridge_models.py:ro
@@ -21,7 +23,7 @@ services:
 
   gateway-controller:
     ports:
-      - "15102:9000"
+      - "127.0.0.1:15102:9000"
     environment:
       ENV: local
 
