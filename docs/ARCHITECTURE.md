@@ -15,7 +15,7 @@ Six Docker containers in a single Compose stack on a DigitalOcean droplet:
 | `gateway-controller` | Alpine + Docker CLI — HTTP endpoints to start/check the Gateway via Docker socket. Runs a background `monitor-gateway` daemon that sends Resend email alerts on unexpected ib-gateway exits. On 2FA exits, stops the restarted container (breaking `restart: unless-stopped`) and sends a "needs 2FA" alert. |
 | `autoheal` | Watches containers labelled `autoheal=true` and restarts them when unhealthy. Restarts `novnc` when VNC backend is unreachable. |
 
-All secrets are injected via `.env` → `environment:` in `docker-compose.yml`. Caddy reads `SITE_DOMAIN` and `VNC_DOMAIN` from env vars.
+All secrets are injected via `.env` → `environment:` in `docker-compose.yml`. Caddy reads `SITE_DOMAIN` and `VNC_DOMAIN` from env vars. On a developer's machine, `.env.local` takes the place of `.env`.
 
 ## Project file structure
 
@@ -23,6 +23,7 @@ All secrets are injected via `.env` → `environment:` in `docker-compose.yml`. 
 env_examples/                      # Env var templates used by setup
   env                              # → .env (app config; `make setup` copies this file)
   env.droplet                      # → .env.droplet (CLI-only config)
+  env.local                        # → .env.local (local stack config)
   env.test                         # → .env.test (E2E test config)
 docker-compose.yml                 # All services (ib-gateway, bridge, novnc, caddy, gateway-controller, autoheal)
 docker-compose.shared.yml          # Shared-mode overlay (disables Caddy)
@@ -32,6 +33,8 @@ docker-compose.test.yml            # Test stack override (paper mode, no Caddy/n
 cli/
   __init__.py                      # Project-specific CoreConfig, helpers, call_bridge_api
   __main__.py                      # Entry point (lazy dispatch via importlib)
+  env_files.py                     # Which env files each stack reads
+  check_local_env.py               # Check that .env.local is complete
   order.py                         # Place an order via CLI
   core/                            # Project-agnostic (reusable across projects)
     deploy.py destroy.py pause.py resume.py sync.py
@@ -217,7 +220,8 @@ See [cli/CLAUDE.md](../cli/CLAUDE.md) for the full deploy/sync rules and rsync i
 - `.venv` is the project's virtual environment (`make setup` creates it from Homebrew Python).
 - `ibkr-bridge.pth` adds `services/bridge/` to `sys.path` so `from bridge_models import ...`, `from client import ...`, `from bridge_routes import ...` work without `PYTHONPATH`.
 - `docker-compose.local.yml` adds `:ro` bind mounts so local source shadows the image's COPY'd files — code changes are visible on container restart, no rebuild.
-- `DEFAULT_CLI_ENV` in `.env.droplet` selects local vs prod for `make sync` and `make logs`.
+- The local stack reads `.env.local` and no other env file, so it logs in to its own (paper) account and never takes over the droplet's IBKR session.
+- `DEFAULT_CLI_ENV` in `.env.droplet` selects local vs prod for `make sync`, `make logs`, `make stats` and `make order`.
 
 ## Auto-loaded vs on-demand instructions (this repo's setup)
 

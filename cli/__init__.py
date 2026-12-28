@@ -10,7 +10,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from cli.core import CoreConfig, die, env, set_config
+from cli.core import CoreConfig, config, die, env, set_config
+from cli.env_files import read_env_file
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 PROJECT_NAME = "ibkr-bridge"
@@ -48,31 +49,53 @@ _LOCAL_API_BASE_URL = "http://localhost:15101"
 _CLI_ENVS = ("local", "prod")
 
 
+def _validate_cli_env(value: str, source: str) -> str:
+    if value not in _CLI_ENVS:
+        raise SystemExit(f"Invalid {source}={value!r} — must be one of: {', '.join(_CLI_ENVS)}")
+    return value
+
+
 def get_cli_env() -> str:
     """Return the stack a CLI command targets: ``local`` or ``prod``.
 
     Read from CLI_ENV (set per command by ``make <target> ENV=...``), then
-    DEFAULT_CLI_ENV, then ``prod``. Any other value exits: a typo must not
-    send a command (``make order`` places a real order) to the droplet.
-    For the same reason a leftover BRIDGE_ENV, CLI_ENV's old name, exits
-    instead of being ignored.
+    DEFAULT_CLI_ENV in .env.droplet, in .env or in the environment, then
+    ``prod``. Any other value exits: a typo must not send a command
+    (``make order`` places a real order) to the droplet. For the same reason a
+    leftover BRIDGE_ENV, CLI_ENV's old name, exits instead of being ignored.
+
+    Reads the two files without loading them: the answer decides which env
+    files the command loads (``env_files.load_env_of_stack``).
     """
-    if os.environ.get("BRIDGE_ENV", "").strip():
+    project_dir = config().project_dir
+    droplet_env = read_env_file(project_dir / ".env.droplet")
+    app_env = read_env_file(project_dir / ".env")
+    if any(
+        variables.get("BRIDGE_ENV", "").strip()
+        for variables in (os.environ, droplet_env, app_env)
+    ):
         raise SystemExit("BRIDGE_ENV was renamed to CLI_ENV — unset it and set CLI_ENV instead")
-    for name in ("CLI_ENV", "DEFAULT_CLI_ENV"):
-        value = os.environ.get(name, "").strip()
+    for name, variables in (
+        ("CLI_ENV", os.environ),
+        ("DEFAULT_CLI_ENV", droplet_env),
+        ("DEFAULT_CLI_ENV", app_env),
+        ("DEFAULT_CLI_ENV", os.environ),
+    ):
+        value = variables.get(name, "").strip()
         if value:
-            if value not in _CLI_ENVS:
-                raise SystemExit(
-                    f"Invalid {name}={value!r} — must be one of: {', '.join(_CLI_ENVS)}"
-                )
-            return value
+            return _validate_cli_env(value, source=name)
     return "prod"
 
 
-def call_bridge_api(path: str, method: str = "POST", data: object = None) -> object:
-    """Call the bridge HTTP API of the stack ``get_cli_env()`` names; return the parsed JSON body."""
-    if get_cli_env() == "local":
+def call_bridge_api(
+    path: str, *, cli_env: str, method: str = "POST", data: object = None,
+) -> object:
+    """Call the bridge HTTP API and return the parsed JSON body.
+
+    *cli_env* (``local`` or ``prod``) is the stack to call: the one whose env
+    files the caller loaded.
+    """
+    if _validate_cli_env(cli_env, source="cli_env") == "local":
         url = f"{_LOCAL_API_BASE_URL}{path}"
     else:
         domain = env("SITE_DOMAIN")

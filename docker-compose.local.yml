@@ -1,6 +1,8 @@
 # Local development overrides — no TLS, direct port access.
 # Bind mounts shadow the baked-in COPY so code changes are visible on restart.
-# Usage: docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+# Every ${VAR} of docker-compose.yml is filled from .env.local, given with
+# --env-file. Left out, Compose reads .env: the production account.
+# Usage: see LOCAL_COMPOSE in the Makefile.
 
 services:
   novnc:

@@ -5,14 +5,44 @@ import subprocess
 import tempfile
 import unittest
 import unittest.mock
+from pathlib import Path
 
 from cli import PROJECT_DIR, call_bridge_api, get_cli_env
 
 
 class TestGetCliEnv(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project_dir = Path(tmp.name)
+
     def _get(self, **env_vars: str) -> str:
-        with unittest.mock.patch.dict(os.environ, env_vars, clear=True):
-            return get_cli_env()
+        """Call the getter in a throwaway project directory, and check it loads nothing."""
+        config = unittest.mock.Mock(project_dir=self.project_dir)
+        with unittest.mock.patch.dict(os.environ, env_vars, clear=True), \
+             unittest.mock.patch("cli.core._config", config):
+            cli_env = get_cli_env()
+            self.assertEqual(dict(os.environ), env_vars)
+        return cli_env
+
+    def test_default_is_read_from_the_env_files(self) -> None:
+        for name in (".env", ".env.droplet"):
+            with self.subTest(name=name):
+                path = self.project_dir / name
+                path.write_text("API_TOKEN=production\nDEFAULT_CLI_ENV=local\n")
+                self.assertEqual(self._get(), "local")
+                self.assertEqual(self._get(CLI_ENV="prod"), "prod")
+                path.unlink()
+
+    def test_leftover_bridge_env_in_an_env_file_exits(self) -> None:
+        for name in (".env", ".env.droplet"):
+            with self.subTest(name=name):
+                path = self.project_dir / name
+                path.write_text("BRIDGE_ENV=local\n")
+                with self.assertRaises(SystemExit) as raised:
+                    self._get(CLI_ENV="local")
+                self.assertIn("BRIDGE_ENV was renamed to CLI_ENV", str(raised.exception))
+                path.unlink()
 
     def test_defaults_to_prod(self) -> None:
         self.assertEqual(self._get(), "prod")
@@ -80,33 +110,26 @@ class TestMakefileResolveEnv(unittest.TestCase):
 
 
 class TestCallBridgeApi(unittest.TestCase):
-    def _called_url(self, **env_vars: str) -> str:
+    def _called_url(self, cli_env: str) -> str:
         response = unittest.mock.MagicMock()
         response.__enter__.return_value.read.return_value = b"{}"
         with unittest.mock.patch.dict(
             os.environ,
-            {"API_TOKEN": "test-token", "SITE_DOMAIN": "trade.example.com", **env_vars},
+            {"API_TOKEN": "test-token", "SITE_DOMAIN": "trade.example.com"},
             clear=True,
         ), unittest.mock.patch("urllib.request.urlopen", return_value=response) as urlopen:
-            call_bridge_api("/ibkr/order", data={"quantity": 1})
+            call_bridge_api("/ibkr/order", cli_env=cli_env, data={"quantity": 1})
         request = urlopen.call_args.args[0]
         return str(request.full_url)
 
     def test_local_calls_the_local_stack(self) -> None:
-        self.assertEqual(
-            self._called_url(CLI_ENV="local"), "http://localhost:15101/ibkr/order",
-        )
+        self.assertEqual(self._called_url("local"), "http://localhost:15101/ibkr/order")
 
     def test_prod_calls_the_site_domain(self) -> None:
-        self.assertEqual(
-            self._called_url(CLI_ENV="prod"), "https://trade.example.com/ibkr/order",
-        )
+        self.assertEqual(self._called_url("prod"), "https://trade.example.com/ibkr/order")
 
-    def test_rejected_env_exits_before_any_request(self) -> None:
-        for env_vars in ({"CLI_ENV": "locl"}, {"BRIDGE_ENV": "local"}):
-            with self.subTest(env_vars=env_vars), \
-                 unittest.mock.patch.dict(os.environ, env_vars, clear=True), \
-                 unittest.mock.patch("urllib.request.urlopen") as urlopen:
-                with self.assertRaises(SystemExit):
-                    call_bridge_api("/ibkr/order")
-                urlopen.assert_not_called()
+    def test_unknown_env_exits_before_any_request(self) -> None:
+        with unittest.mock.patch("urllib.request.urlopen") as urlopen, \
+             self.assertRaises(SystemExit):
+            call_bridge_api("/ibkr/order", cli_env="locl")
+        urlopen.assert_not_called()
