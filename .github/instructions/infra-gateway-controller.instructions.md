@@ -6,7 +6,7 @@ applyTo: "infra/gateway-controller/**"
 
 Alpine + Docker CLI container. Provides HTTP endpoints to start/check the `ib-gateway` container without SSH, and runs a background daemon that watches for unexpected exits.
 
-The container mounts the host Docker socket (`/var/run/docker.sock`). Caddy rewrites `/gateway/*` → `/cgi-bin/*` before proxying. Exposed at `https://{VNC_DOMAIN}/gateway/*` and protected by the VNC-domain HTTP Basic Auth (see `infra.instructions.md`).
+The container mounts the host Docker socket (`/var/run/docker.sock`). Caddy strips the `/gateway` prefix before proxying, so `/gateway/cgi-bin/*` reaches `/cgi-bin/*`. Exposed at `https://{VNC_DOMAIN}/gateway/*` and protected by the VNC-domain HTTP Basic Auth (see `infra.instructions.md`).
 
 ## Endpoints
 
@@ -71,7 +71,7 @@ After the weekly IBKR session expiry, the container exits needing 2FA. Because `
 ## Caddy routing
 
 The VNC site (`infra/caddy/domains/ibkr-vnc.caddy`) routes:
-- `/gateway/start` → `gateway-controller:80/cgi-bin/start-gateway`
-- `/gateway/status` → `gateway-controller:80/cgi-bin/gateway-status`
+- `/gateway/cgi-bin/start-gateway` → `gateway-controller:9000/cgi-bin/start-gateway`
+- `/gateway/cgi-bin/gateway-status` → `gateway-controller:9000/cgi-bin/gateway-status`
 
-All `/gateway/*` paths are protected by the VNC-domain basic auth. The bcrypt hash for `basic_auth` is generated at Caddy container startup by `infra/caddy/docker-entrypoint.sh` from `VNC_SERVER_PASSWORD`.
+All `/gateway/*` paths are protected by the VNC-domain basic auth. The bcrypt hash for `basic_auth` is generated from `VNC_SERVER_PASSWORD`, by `infra/caddy/docker-entrypoint.sh` in standalone mode and by `make deploy` in shared mode.

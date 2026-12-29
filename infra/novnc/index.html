@@ -342,7 +342,7 @@
       }
 
       // In local dev (port 15100), gateway-controller runs on port 15102.
-      // In production, Caddy rewrites /gateway/* to /cgi-bin/* on the controller.
+      // In production, Caddy strips the /gateway prefix and proxies to the controller.
       var GATEWAY_URL =
         window.location.port === "15100"
           ? "http://" +

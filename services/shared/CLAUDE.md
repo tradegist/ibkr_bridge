@@ -25,7 +25,7 @@ When the first real shared type is added, do all of the following in the same co
 
 ## Authoring rules
 
-- **All external-contract models use `ConfigDict(extra="forbid")`** — produces `additionalProperties: false` in the generated JSON Schema / TypeScript.
+- **External-contract models use `ConfigDict(extra="forbid")`** — produces `additionalProperties: false` in the generated JSON Schema / TypeScript. Models that mirror `ib_async` use `extra="allow"` instead: it can add fields without notice.
 - **Strict `Literal` types over bare `str`** when the value set is known.
 - **No defaults on always-populated fields** — a default makes the field optional in the generated schema.
 

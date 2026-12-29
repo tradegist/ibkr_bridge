@@ -56,7 +56,7 @@ In all three cases you only paste the **name** (e.g. `"WsEnvelope"`) into `SCHEM
 
 ## Pydantic config that propagates
 
-- **`ConfigDict(extra="forbid")`** → `additionalProperties: false` in JSON Schema → strict TS types (no `[k: string]: unknown`). **Always use this on external-contract models** (HTTP request/response, WS envelopes).
+- **`ConfigDict(extra="forbid")`** → `additionalProperties: false` in JSON Schema → strict TS types (no `[k: string]: unknown`). **Always use this on HTTP request/response models.** The `Ws*` models use `extra="allow"` instead, because they mirror `ib_async`, which can add fields without notice.
 - **No defaults on always-populated fields** — a default makes the field optional in JSON Schema → optional in TS (`fillCount?: number`).
 - **`Field(default_factory=list)`** for mutable defaults, only when genuinely optional. Never bare `[]` or `{}`.
 

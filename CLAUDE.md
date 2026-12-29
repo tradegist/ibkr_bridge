@@ -19,6 +19,7 @@ This file holds **cross-cutting rules** that apply everywhere. Per-directory rul
 **Playbooks** (rare procedures) live as skills in [.claude/skills/](.claude/skills/):
 - `export-new-model-to-types` — register a name in `schema_gen.py:SCHEMA_MODELS` and regenerate
 - `bump-ib-async-version` — keep `bridge_models.py` WS shapes in sync with `ib_async`
+- `handle-cr-comments` — fix a round of code-review comments, with a self-audit before pushing
 
 ## Sibling Project: relayport
 
@@ -75,7 +76,7 @@ This project (`ibkr_bridge`) and its sibling project `relayport` share the same 
 
 - **`Field(default_factory=list)`** for mutable defaults — only when genuinely optional. Never bare `[]` or `{}`.
 - **Do not add defaults to fields that are always populated.** A default makes the field optional in the generated JSON Schema / TS. Defaults only for fields that are legitimately absent.
-- **`ConfigDict(extra="forbid")`** on external-contract models (API request/response, WS envelopes). Produces `additionalProperties: false` in JSON Schema, keeping generated TS strict.
+- **`ConfigDict(extra="forbid")`** on the HTTP API request/response models. Produces `additionalProperties: false` in JSON Schema, keeping generated TS strict. The `Ws*` models use `extra="allow"` instead: they mirror `ib_async`, which can add fields without notice.
 
 ## Error Handling (MANDATORY)
 

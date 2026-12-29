@@ -146,7 +146,7 @@ class ListTradesResponse(BaseModel):
 # they mirror an external upstream (ib_async / IBKR) that can add fields
 # without notice.  Unknown fields are preserved in ``model_extra`` so
 # downstream consumers can still observe them (and they flow through to
-# ``Fill.raw`` in broker_relay).  Required field removal still fails
+# ``Fill.raw`` in relayport).  Required field removal still fails
 # validation — only unknown additions are tolerated.
 
 WsEventType = Literal[

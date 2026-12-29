@@ -37,7 +37,10 @@ cli/
   check_local_env.py               # Check that .env.local is complete
   order.py                         # Place an order via CLI
   core/                            # Project-agnostic (reusable across projects)
+    __init__.py                    # CoreConfig dataclass, generic helpers
     deploy.py destroy.py pause.py resume.py sync.py
+    sanity_check.py                # Post-deploy check (droplet state summarized by claude)
+    secret_files.py                # Push secret files (shared with relayport, unused here)
 services/
   shared/                          # Reserved for future cross-project shared types
     __init__.py                    # Comment-only stub; currently no models
@@ -52,7 +55,7 @@ services/
       trades.py                    # TradesNamespace (list trades + fills)
     bridge_routes/                 # HTTP + WS API + colocated unit tests
       __init__.py                  # Route orchestrator (create_routes)
-      constants.py                 # AUTH_PREFIX, client_key, hub_key (aiohttp AppKeys)
+      constants.py                 # AUTH_PREFIX + aiohttp AppKeys (client, hub, WS state)
       health.py                    # GET /health
       middlewares.py               # Auth middleware (Bearer, HMAC-safe)
       test_middlewares.py          # Unit tests for auth middleware behavior
@@ -93,6 +96,7 @@ types/
   typescript/                      # @tradegist/ibkr-bridge-types npm package
     index.d.ts                     # Hand-maintained barrel (exports IbkrBridgeHttp namespace)
     package.json
+    tsconfig.json                  # Used by `make typecheck`
     http/
       index.d.ts                   # Auto-generated barrel
       types.d.ts                   # Auto-generated from bridge_models.py SCHEMA_MODELS
@@ -116,7 +120,7 @@ docs/
 - **`services/bridge/client/event_hub.py`** — pub/sub: ring buffer (`collections.deque`) of last `WS_BUFFER_SIZE` events (default 500), per-subscriber `asyncio.Queue`, `broadcast()` stamps a monotonic `seq` plus the per-process `bridgeId`, `replay(from_seq)` returns events with `seq > from_seq`. `bridge_routes/ws_events.py:select_replay` decides what a connecting client is replayed, based on `last_seq` + `bridge_id` (none without `last_seq`).
 - **`services/bridge/client/log_redaction.py`** — `AccountRedactingFormatter` masks IBKR account IDs in every rendered log line, tracebacks included. `ib_async` logs whole `Position` / `PortfolioItem` / `Trade` / `Fill` objects at INFO and WARNING, and their reprs carry the account. `main.py` installs the formatter on the only log handler; any new handler must use it too.
 - **`services/bridge/client/orders.py`** + **`services/bridge/client/trades.py`** — domain namespaces. Each receives the `ib_async.IB` instance, keeping domain logic isolated from connection management.
-- **`services/bridge/bridge_routes/`** — HTTP API. `constants.py` defines `AUTH_PREFIX = "/ibkr"`, plus `client_key` and `hub_key` (`aiohttp.web.AppKey`) for the shared `IBClient` and `EventHub`. Middleware uses `AUTH_PREFIX` to decide which requests need a Bearer token.
+- **`services/bridge/bridge_routes/`** — HTTP API. `constants.py` defines `AUTH_PREFIX = "/ibkr"`, plus the `aiohttp.web.AppKey`s: `client_key` and `hub_key` for the shared `IBClient` and `EventHub`, `ws_heartbeat_key` and `ws_connections_key` for the WebSocket handler. Middleware uses `AUTH_PREFIX` to decide which requests need a Bearer token.
 - **`services/bridge/bridge_models.py`** — single source of truth for all public Pydantic models and `Literal` type aliases (`Action`, `OrderType`, `SecType`, `TimeInForce`, `ExecSide`). Every type listed in `schema_gen.py:SCHEMA_MODELS` is regenerated to TS + Python type packages via `make types`.
 
 ## IB Gateway event wiring
@@ -124,7 +128,7 @@ docs/
 Before `client.connect()`, `IBClient.subscribe_events()` registers four `ib_async` callbacks on the `IB` object:
 
 - `execDetailsEvent` — live same-user fills.
-- `commissionReportEvent` — live commission reports (matches an `execDetails` by `permId`).
+- `commissionReportEvent` — live commission reports (`ib_async` finds the fill by `execId`, then its trade by `permId`).
 - `positionEvent` — triggers cross-user reconcile.
 - `connectedEvent` — arms the initial-sync gate.
 
@@ -179,8 +183,8 @@ Generated under the `IbkrBridgeHttp` namespace:
 | Model | Direction | Description |
 | --- | --- | --- |
 | `PlaceOrderPayload` | Inbound | `POST /ibkr/order` request body (contract + order) |
-| `ContractPayload` | Inbound | Contract fields (symbol, secType, exchange, currency) |
-| `OrderPayload` | Inbound | Order fields (action, qty, type, price, tif) |
+| `ContractPayload` | Inbound | Contract fields (symbol, secType, exchange, currency, primaryExchange) |
+| `OrderPayload` | Inbound | Order fields (action, qty, type, price, tif, outsideRth) |
 | `PlaceOrderResponse` | Outbound | Order placement result (status, orderId, etc.) |
 | `HealthResponse` | Outbound | `GET /health` response |
 | `ListTradesResponse` | Outbound | `GET /ibkr/trades` response (array of TradeDetail) |
@@ -205,7 +209,7 @@ Note: `TradeDetail.action` and `TradeDetail.orderType` are `str` (not the constr
 Controlled by `DEPLOY_MODE` in `.env.droplet` (CLI-only; the CLI also accepts it in `.env` for backwards compatibility — see `cli/core/__init__.py::deploy_mode`):
 
 - **Standalone** — Terraform creates a fresh droplet + firewall + reserved IP; CLI rsyncs + pushes `.env` + brings the stack up.
-- **Shared** — multiple projects share a single droplet and one Caddy. Set `SHARED_NETWORK` in `.env`. CLI applies `docker-compose.shared.yml` (disables Caddy) + `docker-compose.shared-network.yml` (joins the external network).
+- **Shared** — multiple projects share a single droplet and one Caddy. Set `SHARED_NETWORK` in `.env`. CLI applies `docker-compose.shared.yml` (disables Caddy) + `docker-compose.shared-network.yml` (joins the external network). `make deploy` also copies this project's Caddy snippets to `/opt/caddy-shared/`, where the host's Caddy reads them.
 
 See [cli/CLAUDE.md](../cli/CLAUDE.md) for the full deploy/sync rules and rsync invariants.
 
@@ -225,7 +229,7 @@ See [cli/CLAUDE.md](../cli/CLAUDE.md) for the full deploy/sync rules and rsync i
 
 ## Auto-loaded vs on-demand instructions (this repo's setup)
 
-This repo splits AI instruction files into three layers:
+This repo splits AI instruction files into these layers:
 
 | Layer | Location | When loaded by Claude |
 | --- | --- | --- |

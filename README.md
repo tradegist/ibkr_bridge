@@ -11,14 +11,15 @@ Interacting with IBKR programmatically normally requires maintaining a persisten
 
 - **Place orders** via `POST /ibkr/order` with a JSON body
 - **List trades** via `GET /ibkr/trades` — session trades + completed orders, deduplicated
+- **Stream fills** via `GET /ibkr/ws/events` — WebSocket events, with replay on reconnect
 - **Health check** via `GET /ibkr/health` — see connection status and trading mode
 - **Automatic reconnection** — exponential backoff + watchdog, survives Gateway restarts
 - **Browser-based 2FA** — noVNC container provides browser access to the Gateway GUI for authentication
-- **Gateway lifecycle control** — restart the Gateway container from a web endpoint without SSH
+- **Gateway lifecycle control** — start the Gateway container and check its state from a web endpoint, without SSH
 
 All deployed behind **Caddy** with automatic HTTPS, on a single DigitalOcean droplet.
 
-> **Looking for trade fill polling and webhook delivery?** See [ibkr_relay](https://github.com/tradegist/ibkr_relay) — a companion project that polls the Flex Web Service for fills and forwards them to your webhook URL.
+> **Looking for trade fill polling and webhook delivery?** See [relayport](https://github.com/tradegist/relayport) — the companion project that collects fills from your broker accounts (IBKR through the Flex Web Service, and Kraken) and forwards them to your webhook URL. It can also listen to this bridge's [WebSocket event stream](#websocket-event-stream) to receive IBKR fills in real time.
 
 ## Table of Contents
 
@@ -26,20 +27,23 @@ All deployed behind **Caddy** with automatic HTTPS, on a single DigitalOcean dro
 - [Architecture](#architecture)
 - [Quick Start](#quick-start)
   - [Shared deploy](#shared-deploy)
+  - [Local development](#local-development)
 - [Configuration](#configuration)
 - [Domains & HTTPS](#domains--https)
 - [Droplet Sizing](#droplet-sizing)
 - [Commands](#commands)
+- [Post-Deploy Sanity Check](#post-deploy-sanity-check)
 - [Pause & Resume](#pause--resume)
 - [Testing](#testing)
 - [TypeScript Types](#typescript-types)
+- [Python Types](#python-types)
 - [Project Structure](#project-structure)
 - [Security](#security)
 - [Current Status](#current-status)
 
 ## API Endpoints
 
-All `/ibkr/*` endpoints require `Authorization: Bearer <API_TOKEN>` header.
+All `/ibkr/*` endpoints except `/ibkr/health` require an `Authorization: Bearer <API_TOKEN>` header.
 
 #### Place an order
 
@@ -148,11 +152,11 @@ Query parameters (both optional):
 
 Replay rules:
 
-| `last_seq` | `bridge_id` | Replayed |
-| --- | --- | --- |
-| absent | any | nothing — live events only |
-| `N` | absent, or this bridge's `bridgeId` | buffered events with `seq > N` |
-| `N` | a different `bridgeId` | every buffered event — the bridge restarted since the client's last session and `seq` restarted at 1 |
+| `last_seq` | `bridge_id`                         | Replayed                                                                                             |
+| ---------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| absent     | any                                 | nothing — live events only                                                                           |
+| `N`        | absent, or this bridge's `bridgeId` | buffered events with `seq > N`                                                                       |
+| `N`        | a different `bridgeId`              | every buffered event — the bridge restarted since the client's last session and `seq` restarted at 1 |
 
 `seq` restarts at 1 whenever the bridge process restarts, so clients should persist `last_seq` **together with** `bridgeId` and send both when reconnecting.
 
@@ -235,7 +239,7 @@ POST /gateway/cgi-bin/start-gateway    # Start the ib-gateway container
 GET  /gateway/cgi-bin/gateway-status   # Check ib-gateway container state
 ```
 
-These endpoints are served on the **VNC domain** (not `SITE_DOMAIN`), accessible via the gateway-controller container. The entire VNC domain is protected by HTTP Basic Auth (username defaults to `admin`, password is `VNC_SERVER_PASSWORD`). The bcrypt hash for Caddy is auto-computed from `VNC_SERVER_PASSWORD` at deploy time using `htpasswd` — no manual hash generation needed on macOS/Linux. On Windows, set `VNC_BASIC_AUTH_HASH` in `.env` directly (see env var table below).
+These endpoints are served on the **VNC domain** (not `SITE_DOMAIN`), accessible via the gateway-controller container. The entire VNC domain is protected by HTTP Basic Auth (username defaults to `admin`, password is `VNC_SERVER_PASSWORD`). Caddy needs a bcrypt hash of that password. In standalone mode the Caddy container computes it when it starts. In shared mode `make deploy` computes it with `htpasswd` (see [VNC basic auth hash](#vnc-basic-auth-hash)).
 
 ## Architecture
 
@@ -272,7 +276,7 @@ These endpoints are served on the **VNC domain** (not `SITE_DOMAIN`), accessible
 
 Six containers in a single Docker network:
 
-- **`ib-gateway`** — [IB Gateway](https://www.interactivebrokers.com/en/trading/ibgateway-stable.php) running in Docker via [gnzsnz/ib-gateway](https://github.com/gnzsnz/ib-gateway). Exposes the TWS API (port 4003 live / 4004 paper) and VNC (port 5900) for 2FA authentication. Configured with `AUTO_RESTART_TIME` (default `11:30 PM` in `TIME_ZONE`, `America/New_York` by default, overridable): IBC restarts IB Gateway daily at that time, reusing the session so the restart skips 2FA. `restart: unless-stopped` keeps the container running across these daily restarts. Once a week the first restart after Sunday 01:00 ET needs a full login with a 2FA approval — with the default, Sunday 11:30 PM ET — so pick a restart time you can approve it at.
+- **`ib-gateway`** — [IB Gateway](https://www.interactivebrokers.com/en/trading/ibgateway-stable.php) running in Docker via [gnzsnz/ib-gateway-docker](https://github.com/gnzsnz/ib-gateway-docker). Exposes the TWS API (port 4003 live / 4004 paper) and VNC (port 5900) for 2FA authentication. Configured with `AUTO_RESTART_TIME` (default `11:30 PM` in `TIME_ZONE`, `America/New_York` by default, overridable): IBC restarts IB Gateway daily at that time, reusing the session so the restart skips 2FA. `restart: unless-stopped` keeps the container running across these daily restarts. Once a week the first restart after Sunday 01:00 ET needs a full login with a 2FA approval — with the default, Sunday 11:30 PM ET — so pick a restart time you can approve it at.
 - **`bridge`** — Python aiohttp service that connects to the Gateway via [ib_async](https://github.com/ib-api-reloaded/ib_async) and exposes the REST API. Handles auto-reconnection with exponential backoff and a periodic watchdog.
 - **`novnc`** — [noVNC](https://novnc.com/) browser-based VNC client for accessing the Gateway GUI. Used for 2FA authentication and monitoring. Auto-reconnects in the browser on unclean disconnect.
 - **`caddy`** — [Caddy 2](https://caddyserver.com/) reverse proxy with automatic HTTPS via Let's Encrypt. Routes API traffic to the bridge, VNC traffic to noVNC.
@@ -283,9 +287,13 @@ Six containers in a single Docker network:
 
 ### Prerequisites
 
-- [Docker Compose v2](https://docs.docker.com/compose/install/) (the Go rewrite, `docker compose`)
-- [Terraform](https://developer.hashicorp.com/terraform/install) installed
-- A [DigitalOcean API token](https://cloud.digitalocean.com/account/api/tokens)
+- Python 3.11 or later
+- [Node.js](https://nodejs.org/) — `make deploy` runs the type checks first, and they use `npx`
+- `rsync` and `curl`
+- [Terraform](https://developer.hashicorp.com/terraform/install) (standalone mode)
+- [Docker Compose v2](https://docs.docker.com/compose/install/) (the Go rewrite, `docker compose`), for the local and E2E stacks
+- A [DigitalOcean API token](https://cloud.digitalocean.com/account/api/tokens) (standalone mode)
+- Two domain names (see [Domains & HTTPS](#domains--https))
 - An IBKR account (paper or live)
 
 ### Steps
@@ -298,8 +306,9 @@ make setup        # Create .venv, install dependencies, and copy env templates
 # Edit .env with your IB credentials, domains, and API token
 # Edit .env.droplet with your deployment config (DEPLOY_MODE, DO_API_TOKEN, etc.)
 
-# 2. Deploy
+# 2. Deploy (from the main branch, with no uncommitted changes)
 make deploy
+# Add the DROPLET_IP it prints to .env.droplet, and point both domains to that IP
 
 # 3. Complete 2FA
 # Open https://vnc.example.com in your browser and authenticate
@@ -333,7 +342,7 @@ make deploy
 
 #### VNC basic auth hash
 
-`make deploy` templates the Caddy snippet with a bcrypt hash derived from `VNC_SERVER_PASSWORD`. How it is computed depends on your OS:
+In shared mode, `make deploy` templates the Caddy snippet with a bcrypt hash derived from `VNC_SERVER_PASSWORD`. How it is computed depends on your OS:
 
 **macOS** — `htpasswd` is built-in. `make deploy` computes the hash automatically, nothing to do.
 
@@ -363,10 +372,11 @@ make local-down   # stop and remove
 
 Endpoints after startup:
 
-| Service  | URL                           |
-| -------- | ----------------------------- |
-| REST API | http://localhost:15101/health |
-| VNC      | http://localhost:15100        |
+| Service            | URL                                           |
+| ------------------ | --------------------------------------------- |
+| REST API           | http://localhost:15101/health                 |
+| VNC                | http://localhost:15100                        |
+| Gateway controller | http://localhost:15102/cgi-bin/gateway-status |
 
 These ports listen on `127.0.0.1` only: another device on your network cannot open them.
 
@@ -382,60 +392,61 @@ make sync ENV=local          # restart all containers
 
 ## Configuration
 
-Configuration is split into two files to separate container config from CLI-only deployment config. A third, `.env.local`, replaces both for the local stack.
+Configuration is split into two files to separate container config from CLI-only deployment config. A third, `.env.local`, replaces both for the local stack, and a fourth, `.env.test`, is only for the [E2E tests](#e2e-tests).
 
-`make setup` copies the templates from `env_examples/` automatically on first run.
+`make setup` copies the templates from `env_examples/` automatically on first run, except `env.test`: copy that one yourself.
 
 ### `.env` — app config (pushed to server, injected into containers)
 
-| Variable                | Required    | Default                 | Description                                                                                                                                                                                                                                                                                   |
-| ----------------------- | ----------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TWS_USERID`            | Yes         | —                       | IBKR username                                                                                                                                                                                                                                                                                 |
-| `TWS_PASSWORD`          | Yes         | —                       | IBKR password                                                                                                                                                                                                                                                                                 |
-| `VNC_SERVER_PASSWORD`   | Yes         | —                       | Password for VNC access to the Gateway GUI                                                                                                                                                                                                                                                    |
-| `TRADING_MODE`          | No          | `paper`                 | `paper` or `live`                                                                                                                                                                                                                                                                             |
-| `VNC_DOMAIN`            | Yes         | —                       | Domain for VNC access (e.g. `vnc.example.com`)                                                                                                                                                                                                                                                |
-| `SITE_DOMAIN`           | Yes         | —                       | Domain for the REST API (e.g. `trade.example.com`)                                                                                                                                                                                                                                            |
-| `API_TOKEN`             | Yes         | —                       | Bearer token for `/ibkr/*` endpoints (`openssl rand -hex 32`)                                                                                                                                                                                                                                 |
-| `JAVA_HEAP_SIZE`        | No          | `768`                   | IB Gateway Java heap in MB. Determines auto-selected droplet size.                                                                                                                                                                                                                            |
-| `TIME_ZONE`             | No          | `America/New_York`      | Timezone (tz database format)                                                                                                                                                                                                                                                                 |
-| `AUTO_RESTART_TIME`     | No          | `11:30 PM`              | Daily IB Gateway restart time (`HH:MM AM/PM`, in `TIME_ZONE`). Daily restarts reuse the session (no 2FA), but the first restart after Sunday 01:00 ET each week needs a full login with a 2FA approval — pick a time you can approve it on Sunday, outside your trading hours. Changing it recreates the `ib-gateway` container (2FA on deploy). |
-| `VNC_BASIC_AUTH_USER`   | No          | `admin`                 | Username for VNC domain basic auth                                                                                                                                                                                                                                                            |
-| `VNC_BASIC_AUTH_HASH`   | No          | auto-computed           | Bcrypt hash for VNC basic auth. Auto-derived from `VNC_SERVER_PASSWORD` at deploy time via `htpasswd` (macOS built-in; `apt install apache2-utils` on Linux). On Windows, pre-compute with `htpasswd -nbB admin <password>` and set here.                                                     |
-| `WS_BUFFER_SIZE`        | No          | `500`                   | Ring buffer size for WebSocket event replay on client reconnect                                                                                                                                                                                                                               |
-| `WS_MAX_SUBSCRIBERS`    | No          | `10`                    | Maximum simultaneous WebSocket subscribers                                                                                                                                                                                                                                                    |
-| `WS_HEARTBEAT_INTERVAL` | No          | `30`                    | WebSocket ping interval in seconds for zombie connection detection                                                                                                                                                                                                                            |
-| `SHARED_NETWORK`        | Shared mode | —                       | Docker network name for cross-project communication (e.g. `relay-net`). Must be set in `.env` (not `.env.droplet`) so it gets pushed to the droplet for Compose to expand. Required when `DEPLOY_MODE=shared`. The CLI idempotently creates this network on the droplet and applies `docker-compose.shared-network.yml` to mark it `external: true`. |
-| `RESEND_API_KEY`        | No          | —                       | [Resend](https://resend.com) API key. Required to enable crash alerting.                                                                                                                                                                                                                      |
-| `ALERT_REPORT_EMAIL_TO` | No          | —                       | Recipient address for crash alert emails. Required to enable crash alerting.                                                                                                                                                                                                                  |
-| `ALERT_EMAIL_FROM`      | No          | `onboarding@resend.dev` | Sender address for alert emails. Must be a domain verified in your Resend account. Defaults to Resend's shared address if unset.                                                                                                                                                              |
+| Variable                | Required    | Default                 | Description                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------- | ----------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TWS_USERID`            | Yes         | —                       | IBKR username                                                                                                                                                                                                                                                                                                                                                                          |
+| `TWS_PASSWORD`          | Yes         | —                       | IBKR password                                                                                                                                                                                                                                                                                                                                                                          |
+| `VNC_SERVER_PASSWORD`   | Yes         | —                       | Password for VNC access to the Gateway GUI                                                                                                                                                                                                                                                                                                                                             |
+| `TRADING_MODE`          | No          | `paper`                 | `paper` or `live`                                                                                                                                                                                                                                                                                                                                                                      |
+| `VNC_DOMAIN`            | Yes         | —                       | Domain for VNC access (e.g. `vnc.example.com`)                                                                                                                                                                                                                                                                                                                                         |
+| `SITE_DOMAIN`           | Yes         | —                       | Domain for the REST API (e.g. `trade.example.com`)                                                                                                                                                                                                                                                                                                                                     |
+| `API_TOKEN`             | Yes         | —                       | Bearer token for `/ibkr/*` endpoints (`openssl rand -hex 32`)                                                                                                                                                                                                                                                                                                                          |
+| `JAVA_HEAP_SIZE`        | No          | `768`                   | IB Gateway Java heap in MB. Determines auto-selected droplet size.                                                                                                                                                                                                                                                                                                                     |
+| `TIME_ZONE`             | No          | `America/New_York`      | Timezone (tz database format)                                                                                                                                                                                                                                                                                                                                                          |
+| `AUTO_RESTART_TIME`     | No          | `11:30 PM`              | Daily IB Gateway restart time (`HH:MM AM/PM`, in `TIME_ZONE`). Daily restarts reuse the session (no 2FA), but the first restart after Sunday 01:00 ET each week needs a full login with a 2FA approval — pick a time you can approve it on Sunday, outside your trading hours. Changing it recreates the `ib-gateway` container (2FA on deploy).                                       |
+| `VNC_BASIC_AUTH_USER`   | No          | `admin`                 | Username for VNC domain basic auth                                                                                                                                                                                                                                                                                                                                                     |
+| `VNC_BASIC_AUTH_HASH`   | No          | auto-computed           | Bcrypt hash for VNC basic auth. Read in shared mode only, where it is derived from `VNC_SERVER_PASSWORD` at deploy time via `htpasswd`. Set it yourself only where `htpasswd` is not available (see [VNC basic auth hash](#vnc-basic-auth-hash)).                                                                                                                                      |
+| `WS_BUFFER_SIZE`        | No          | `500`                   | Ring buffer size for WebSocket event replay on client reconnect                                                                                                                                                                                                                                                                                                                        |
+| `WS_MAX_SUBSCRIBERS`    | No          | `10`                    | Maximum simultaneous WebSocket subscribers                                                                                                                                                                                                                                                                                                                                             |
+| `WS_HEARTBEAT_INTERVAL` | No          | `30`                    | WebSocket ping interval in seconds for zombie connection detection                                                                                                                                                                                                                                                                                                                     |
+| `LOG_LEVEL`             | No          | `INFO`                  | Bridge log level: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. `DEBUG` leaves out `ib_async`'s raw API messages, which contain account balances                                                                                                                                                                                                                                  |
+| `SHARED_NETWORK`        | Shared mode | —                       | Docker network name for cross-project communication (e.g. `relay-net`). Set it in `.env` rather than `.env.droplet`: only `.env` is pushed to the droplet, where a manual `docker compose` command needs it. Required when `DEPLOY_MODE=shared`. The CLI idempotently creates this network on the droplet and applies `docker-compose.shared-network.yml` to mark it `external: true`. |
+| `RESEND_API_KEY`        | No          | —                       | [Resend](https://resend.com) API key. Required to enable crash alerting.                                                                                                                                                                                                                                                                                                               |
+| `ALERT_REPORT_EMAIL_TO` | No          | —                       | Recipient address for crash alert emails. Required to enable crash alerting.                                                                                                                                                                                                                                                                                                           |
+| `ALERT_EMAIL_FROM`      | No          | `onboarding@resend.dev` | Sender address for alert emails. Must be a domain verified in your Resend account. Defaults to Resend's shared address if unset.                                                                                                                                                                                                                                                       |
 
 ### `.env.droplet` — developer machine only (never pushed to server)
 
 The name reflects its origin (droplet infrastructure config) but its scope is broader: any var that belongs on the developer's machine rather than the server lives here — deployment credentials, SSH keys, and local CLI preferences like `DEFAULT_CLI_ENV`.
 
-| Variable          | Required | Default              | Description                                                                                           |
-| ----------------- | -------- | -------------------- | ----------------------------------------------------------------------------------------------------- |
-| `DEPLOY_MODE`     | Yes      | —                    | `standalone` (own droplet via Terraform) or `shared` (deploy to existing droplet)                     |
-| `DO_API_TOKEN`    | Yes\*    | —                    | DigitalOcean API token (standalone mode only — can be removed after first deploy)                     |
-| `DROPLET_IP`      | Yes\*    | —                    | Droplet IP (from Terraform output in standalone; provided by host in shared)                          |
-| `SSH_KEY`         | No       | `~/.ssh/ibkr-bridge` | SSH key path — **shared mode only**. In standalone, Terraform auto-generates the key; never set this. |
-| `DROPLET_SIZE`    | No       | (auto)               | Override droplet size slug (e.g. `s-1vcpu-2gb`). When set, ignores `JAVA_HEAP_SIZE` for sizing.       |
-| `DEFAULT_CLI_ENV` | No       | `prod`               | Default CLI target: `prod` (HTTPS via `SITE_DOMAIN`) or `local` (localhost:15101)                     |
+| Variable          | Required | Default              | Description                                                                                                                                           |
+| ----------------- | -------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEPLOY_MODE`     | Yes      | —                    | `standalone` (own droplet via Terraform) or `shared` (deploy to existing droplet)                                                                     |
+| `DO_API_TOKEN`    | Yes\*    | —                    | DigitalOcean API token (standalone mode only). `deploy`, `pause`, `resume` and `destroy` need it; `sync` does not, so you can remove it between uses. |
+| `DROPLET_IP`      | Yes\*    | —                    | Droplet IP (from Terraform output in standalone; provided by host in shared)                                                                          |
+| `SSH_KEY`         | No       | `~/.ssh/ibkr-bridge` | SSH key path — **shared mode only**. In standalone, Terraform auto-generates the key; never set this.                                                 |
+| `DROPLET_SIZE`    | No       | (auto)               | Override droplet size slug (e.g. `s-1vcpu-2gb`). When set, ignores `JAVA_HEAP_SIZE` for sizing.                                                       |
+| `DEFAULT_CLI_ENV` | No       | `prod`               | Default CLI target: `prod` (HTTPS via `SITE_DOMAIN`) or `local` (localhost:15101)                                                                     |
 
-\* `DO_API_TOKEN` is required for standalone mode only (first deploy). `DROPLET_IP` is set automatically by Terraform output in standalone, or provided by the host in shared mode.
+\* `DO_API_TOKEN` is required for standalone mode only. `DROPLET_IP` is not needed for the first standalone deploy: `make deploy` prints the IP at the end, and you add it here yourself. In shared mode the host provides it.
 
 ### `.env.local` — local stack (never pushed)
 
 The only env file of the local stack: `make local-up`, and every command with `ENV=local`. Nothing in `.env` or `.env.droplet` reaches it, except that `DEFAULT_CLI_ENV` still picks the stack a command targets. `make setup` and `make local-up` create it from `env_examples/env.local` when it is missing; the local commands stop and name what it lacks.
 
-| Variable                      | Template value | Description                                                                                       |
-| ----------------------------- | -------------- | ------------------------------------------------------------------------------------------------- |
-| `TWS_USERID`, `TWS_PASSWORD`  | (empty)        | Login of an IBKR **paper** account. The gateway takes the session over from any other using the same username, so do not use the droplet's login, or the one of `.env.test` while the E2E stack runs. |
-| `TRADING_MODE`                | `paper`        | With `live`, orders placed through the local stack are real                                       |
-| `VNC_SERVER_PASSWORD`         | (empty)        | Password of the local VNC page                                                                    |
-| `API_TOKEN`                   | (empty)        | Bearer token of the local `/ibkr/*` endpoints (`openssl rand -hex 32`)                            |
-| `VNC_DOMAIN`, `SITE_DOMAIN`   | `unused`       | Not used locally, but `docker-compose.yml` refuses to start without them                          |
+| Variable                     | Template value | Description                                                                                                                                                                                           |
+| ---------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TWS_USERID`, `TWS_PASSWORD` | (empty)        | Login of an IBKR **paper** account. The gateway takes the session over from any other using the same username, so do not use the droplet's login, or the one of `.env.test` while the E2E stack runs. |
+| `TRADING_MODE`               | `paper`        | With `live`, orders placed through the local stack are real                                                                                                                                           |
+| `VNC_SERVER_PASSWORD`        | (empty)        | Password of the local VNC page                                                                                                                                                                        |
+| `API_TOKEN`                  | (empty)        | Bearer token of the local `/ibkr/*` endpoints (`openssl rand -hex 32`)                                                                                                                                |
+| `VNC_DOMAIN`, `SITE_DOMAIN`  | `unused`       | Not used locally, but `docker-compose.yml` refuses to start without them                                                                                                                              |
 
 Any other variable of `.env` can be added. Run `make local-up` after a change.
 
@@ -468,22 +479,22 @@ The droplet size is auto-selected based on `JAVA_HEAP_SIZE`:
 | ≤ 6144    | `s-4vcpu-8gb`  | 8 GB  |
 | > 6144    | `s-8vcpu-16gb` | 16 GB |
 
-Override with `DROPLET_SIZE` in `.env` to use a specific slug regardless of heap size.
+Override with `DROPLET_SIZE` in `.env.droplet` to use a specific slug regardless of heap size.
 
 ## Commands
 
-All operations are available via `make` or the Python CLI directly. Run `make help` to see the full list:
+All operations are available via `make`. Run `make help` to see the full list:
 
 ```
-  make deploy      Deploy infrastructure (Terraform + Docker)
+  make deploy      Deploy infrastructure (Terraform + Docker) [SKIP_POST_CHECK=1]
   make destroy     Permanently destroy all infrastructure
   make pause       Snapshot droplet + delete (save costs)
   make resume      Restore droplet from snapshot
   make setup       Create .venv and install all dependencies
   make sync        Push .env + restart (S=service B=1 LOCAL_FILES=1 SKIP_E2E=1 SKIP_POST_CHECK=1 ENV=local)
   make sanity-check-deployment  Run claude sanity check against the droplet
-  make order       Place a stock order (Q=qty SYM=symbol T=type [P=price] ...)
-  make types       Regenerate TypeScript types from Pydantic models
+  make order       Place a stock order (Q=qty SYM=symbol T=type [P=price] [CUR=] [EX=] [TIF=] [RTH=1] [ENV=local])
+  make types       Regenerate TypeScript + Python types from Pydantic models
   make test        Run unit tests (pytest)
   make typecheck   Run mypy strict type checking
   make lint        Run ruff linter (FIX=1 to auto-fix)
@@ -494,13 +505,13 @@ All operations are available via `make` or the Python CLI directly. Run `make he
   make local-up    Start full stack locally (no TLS, direct port access)
   make local-down  Stop local stack
   make logs        Stream logs (S=service ENV=local)
-  make stats       Show container resource usage
+  make stats       Show container resource usage (ENV=local)
   make gateway     Start IB Gateway + show connection status
   make ssh         SSH into the droplet
   make help        Show available commands
 ```
 
-You can also invoke the CLI directly with `python3 -m cli <command>`:
+The deployment commands and `order` can also be run through the Python CLI, with `python3 -m cli <command>`:
 
 ```bash
 python3 -m cli deploy
@@ -534,20 +545,25 @@ make logs S=bridge ENV=local           # stream local bridge logs
 
 ### Which service to sync
 
-After changing a variable in `.env`, restart only the affected service:
+After changing a variable in `.env`, restart only the affected service. Restarting `ib-gateway` needs a new 2FA approval.
 
-| Variable                | Service            | Command                          |
-| ----------------------- | ------------------ | -------------------------------- |
-| `API_TOKEN`             | bridge             | `make sync S=bridge`             |
-| `TRADING_MODE`          | bridge, ib-gateway | `make sync`                      |
-| `TWS_USERID/PASSWORD`   | ib-gateway         | `make sync S=gateway`            |
-| `VNC_SERVER_PASSWORD`   | ib-gateway         | `make sync S=gateway`            |
-| `SITE_DOMAIN`           | caddy              | `make sync S=caddy`              |
-| `VNC_DOMAIN`            | caddy              | `make sync S=caddy`              |
-| `RESEND_API_KEY`        | gateway-controller | `make sync S=gateway-controller` |
-| `ALERT_REPORT_EMAIL_TO` | gateway-controller | `make sync S=gateway-controller` |
-| `ALERT_EMAIL_FROM`      | gateway-controller | `make sync S=gateway-controller` |
-| Multiple or unsure      | all                | `make sync`                      |
+| Variable                                           | Service                     | Command                                  |
+| -------------------------------------------------- | --------------------------- | ---------------------------------------- |
+| `API_TOKEN`                                        | bridge                      | `make sync S=bridge`                     |
+| `TRADING_MODE`                                     | bridge, ib-gateway          | `make sync`                              |
+| `WS_*`, `LOG_LEVEL`                                | bridge                      | `make sync S=bridge`                     |
+| `TWS_USERID/PASSWORD`                              | ib-gateway                  | `make sync S=gateway`                    |
+| `AUTO_RESTART_TIME`, `TIME_ZONE`, `JAVA_HEAP_SIZE` | ib-gateway                  | `make sync S=gateway`                    |
+| `VNC_SERVER_PASSWORD`                              | ib-gateway, caddy\*         | `make sync S="gateway caddy"`            |
+| `VNC_BASIC_AUTH_USER`                              | caddy\*                     | `make sync S=caddy`                      |
+| `SITE_DOMAIN`                                      | caddy\*                     | `make sync S=caddy`                      |
+| `VNC_DOMAIN`                                       | caddy\*, gateway-controller | `make sync S="caddy gateway-controller"` |
+| `RESEND_API_KEY`                                   | gateway-controller          | `make sync S=gateway-controller`         |
+| `ALERT_REPORT_EMAIL_TO`                            | gateway-controller          | `make sync S=gateway-controller`         |
+| `ALERT_EMAIL_FROM`                                 | gateway-controller          | `make sync S=gateway-controller`         |
+| Multiple or unsure                                 | all                         | `make sync`                              |
+
+\* In shared mode, run `make deploy` instead for these variables: Caddy belongs to the host project, and only `make deploy` updates the snippets it reads.
 
 ### Syncing code changes
 
@@ -568,7 +584,7 @@ make sync ENV=local    # explicit override
 make sync LOCAL_FILES=1
 ```
 
-This runs a pre-deploy pipeline (branch check → clean tree → typecheck → tests → rsync → rebuild).
+This runs a pre-deploy pipeline (branch check → clean tree → typecheck → lint → unit tests → E2E tests → rsync → rebuild → [sanity check](#post-deploy-sanity-check)). The E2E tests need `.env.test`; skip them with `SKIP_E2E=1`. `make deploy` runs the same checks without the E2E tests.
 
 ## Post-Deploy Sanity Check
 
@@ -584,7 +600,7 @@ make sanity-check-deployment
 
 ## Pause & Resume
 
-To stop billing for the droplet without losing state:
+To stop billing for the droplet without losing state (standalone mode only, with `DO_API_TOKEN` set in `.env.droplet`):
 
 ```bash
 make pause       # snapshot droplet + delete
@@ -612,7 +628,7 @@ make lint        # run ruff linter (FIX=1 to auto-fix)
 E2E tests run against a local Docker stack (`docker-compose.test.yml`) with the IB Gateway and bridge service. **Paper account credentials are required** — real orders are placed in paper mode.
 
 ```bash
-make e2e          # start stack → run tests → stop stack
+make e2e          # start stack → run tests → stop stack (unless it was already up)
 make e2e-up       # start test stack (waits up to 240s for Gateway connection)
 make e2e-run      # run E2E tests (stack must be up)
 make e2e-down     # stop and remove test stack
@@ -631,6 +647,7 @@ API types are available as a TypeScript package under `types/typescript/`:
 types/typescript/
   index.d.ts                 # Top-level barrel (hand-maintained; namespace map)
   package.json               # @tradegist/ibkr-bridge-types
+  tsconfig.json              # Used by `make typecheck`
   http/
     index.d.ts               # Auto-generated barrel (re-exports every public type)
     types.d.ts               # Auto-generated from bridge_models.py SCHEMA_MODELS
@@ -655,6 +672,18 @@ const trades: IbkrBridgeHttp.ListTradesResponse = ...;
 
 Types are auto-generated from the Pydantic models via `make types`. The package is not yet published to npm.
 
+## Python Types
+
+The same types are available as standalone Pydantic models in the `ibkr-bridge-types` package, under `types/python/`. `make types` regenerates it too. The package is not yet published to PyPI.
+
+```python
+from ibkr_bridge_types import PlaceOrderPayload, WsEnvelope
+from pydantic import TypeAdapter
+
+# WsEnvelope is a union, not a class: validate it with a TypeAdapter
+event = TypeAdapter(WsEnvelope).validate_python(data)
+```
+
 ## Project Structure
 
 ```
@@ -671,17 +700,21 @@ Types are auto-generated from the Pydantic models via `make types`. The package 
 │       ├── destroy.py             # Terraform destroy
 │       ├── pause.py               # Snapshot + delete droplet
 │       ├── resume.py              # Restore from snapshot
+│       ├── sanity_check.py        # Post-deploy check (droplet state summarized by claude)
+│       ├── secret_files.py        # Push secret files (shared with relayport, unused here)
 │       └── sync.py                # rsync files + pre-deploy checks + restart
-├── env_examples/                  # Configuration templates (make setup copies to .<name>)
+├── env_examples/                  # Configuration templates (make setup copies them to .<name>)
 │   ├── env                        # App config template (.env)
 │   ├── env.droplet                # CLI-only deployment config template (.env.droplet)
-│   └── env.local                  # Local stack config template (.env.local)
+│   ├── env.local                  # Local stack config template (.env.local)
+│   └── env.test                   # E2E test config template (.env.test, copied by hand)
 ├── docker-compose.yml                # Container orchestration (6 services)
 ├── docker-compose.shared.yml         # Shared-mode overlay (disables Caddy)
 ├── docker-compose.shared-network.yml # Marks SHARED_NETWORK as external (CLI pre-creates)
 ├── docker-compose.local.yml          # Local dev override (direct port access, no TLS)
 ├── docker-compose.test.yml           # E2E test override (paper mode, no Caddy/noVNC)
 ├── services/
+│   ├── shared/                    # Reserved for cross-project types (no models yet)
 │   └── bridge/
 │       ├── Dockerfile             # Python 3.11-slim
 │       ├── requirements.txt       # ib_async, aiohttp, httpx, pydantic
@@ -695,7 +728,7 @@ Types are auto-generated from the Pydantic models via `make types`. The package 
 │       │   └── trades.py          # TradesNamespace (list trades + fills)
 │       ├── bridge_routes/         # HTTP API
 │       │   ├── __init__.py        # Route orchestrator (create_routes)
-│       │   ├── constants.py       # Shared constants (AUTH_PREFIX, client_key, hub_key)
+│       │   ├── constants.py       # Shared constants (AUTH_PREFIX, aiohttp AppKeys)
 │       │   ├── health.py          # GET /health handler
 │       │   ├── middlewares.py     # Auth middleware (Bearer token, HMAC-safe)
 │       │   ├── order_place.py     # POST /ibkr/order handler
@@ -703,13 +736,14 @@ Types are auto-generated from the Pydantic models via `make types`. The package 
 │       │   └── ws_events.py       # GET /ibkr/ws/events WebSocket handler
 │       └── tests/e2e/             # E2E tests
 │           ├── conftest.py        # httpx fixtures (api + anon_api)
-│           └── test_smoke.py      # Health + auth smoke tests
+│           ├── test_smoke.py      # Health + auth smoke tests
+│           └── test_ws_events.py  # WebSocket events and replay (places paper orders)
 ├── infra/
 │   ├── caddy/
 │   │   ├── Caddyfile              # Reverse proxy config (SITE_DOMAIN + VNC_DOMAIN)
 │   │   ├── docker-entrypoint.sh   # Hashes VNC_SERVER_PASSWORD → VNC_BASIC_AUTH_HASH
 │   │   ├── sites/
-│   │   │   └── ibkr-bridge.caddy  # SITE_DOMAIN API routes (/ibkr/order, /ibkr/trades, /ibkr/ws/events, /health)
+│   │   │   └── ibkr-bridge.caddy  # SITE_DOMAIN API routes (/ibkr/order, /ibkr/trades, /ibkr/ws/events, /ibkr/health)
 │   │   └── domains/
 │   │       └── ibkr-vnc.caddy    # VNC_DOMAIN routes (noVNC + gateway-controller, basic auth)
 │   ├── gateway-controller/
@@ -725,7 +759,10 @@ Types are auto-generated from the Pydantic models via `make types`. The package 
 │   ├── variables.tf               # Terraform variables
 │   ├── outputs.tf                 # Droplet IP, VNC URL, Site URL, SSH key
 │   └── cloud-init.sh             # Swap file, Docker install + project directory
-├── schema_gen.py                  # JSON Schema generator (Pydantic → TS types)
+├── docs/                          # Architecture, AI instruction files, runbooks
+├── schema_gen.py                  # JSON Schema generator (Pydantic → JSON Schema)
+├── gen_ts_barrels.py              # TypeScript barrel generator
+├── gen_python_types.py            # Python types generator
 └── types/
     ├── typescript/                # @tradegist/ibkr-bridge-types npm package
     │   ├── index.d.ts             # Barrel: exports IbkrBridgeHttp namespace
@@ -741,23 +778,24 @@ Types are auto-generated from the Pydantic models via `make types`. The package 
 
 - Firewall restricts SSH (22) to the deployer's IP only
 - HTTP/HTTPS open (Caddy auto-redirects HTTP → HTTPS)
-- All `/ibkr/*` endpoints require Bearer token (HMAC-safe comparison)
+- All `/ibkr/*` endpoints except `/ibkr/health` require a Bearer token (HMAC-safe comparison)
 - Empty `API_TOKEN` returns HTTP 500 (prevents `hmac.compare_digest("", "")` bypass)
-- VNC access is password-protected (`VNC_SERVER_PASSWORD`)
+- The VNC domain is behind HTTP Basic Auth, and the VNC session itself is password-protected (`VNC_SERVER_PASSWORD` for both)
 - No credentials stored in the repository
 
 ## Current Status
 
 - [x] Terraform infrastructure (droplet, firewall, SSH key, reserved IP)
-- [x] Docker Compose orchestration (5 containers)
+- [x] Docker Compose orchestration (6 containers)
 - [x] IB Gateway connection with auto-reconnect + watchdog
 - [x] Place orders (market + limit, with TIF and outside-RTH support)
 - [x] List trades (session + completed, deduplicated)
+- [x] WebSocket event stream (replay on reconnect, fills from other users of the account)
 - [x] Gateway lifecycle control (start/status via HTTP)
 - [x] Browser-based VNC for 2FA
 - [x] HTTPS via Caddy + Let's Encrypt
 - [x] Makefile CLI (`make deploy`, `make order`, etc.)
-- [x] TypeScript type definitions (`@tradegist/ibkr-bridge-types`, not yet published)
+- [x] TypeScript and Python type packages (`@tradegist/ibkr-bridge-types` and `ibkr-bridge-types`, not yet published)
 - [x] E2E tests against paper account
 - [x] Deploy modes: standalone (Terraform) + shared (existing droplet)
 - [x] Crash alerting via email (Resend) — 2FA timeouts stop the container + send alert, unexpected exits send a crash alert

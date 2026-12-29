@@ -36,12 +36,14 @@ types/CLAUDE.md
 .claude/skills/                    # Long-form playbooks (loaded only when invoked)
   export-new-model-to-types/SKILL.md
   bump-ib-async-version/SKILL.md
+  handle-cr-comments/SKILL.md
 ```
 
-The `applyTo:` glob for each Copilot instruction file lives in its YAML frontmatter — that's the source of truth. Most match the obvious directory (e.g. `services/bridge/**`), but two intentionally cover paths beyond it:
+The `applyTo:` glob for each Copilot instruction file lives in its YAML frontmatter — that's the source of truth. Most match the obvious directory (e.g. `services/bridge/**`), but three intentionally cover paths beyond it:
 
 - `cli.instructions.md` → `cli/**,Makefile,docker-compose*.yml,env_examples/**,terraform/**` (the CLI owns deploy, env templates, and IaC, so the same rules apply to all).
 - `infra.instructions.md` → `infra/**,docker-compose*.yml` (Caddy snippet + compose changes are paired).
+- `types.instructions.md` → `types/**,schema_gen.py,gen_ts_barrels.py,gen_python_types.py` (the generators live at the repo root).
 
 When in doubt, read the frontmatter.
 

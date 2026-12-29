@@ -16,6 +16,18 @@ from client import IBClient, get_trading_mode
 from client.event_hub import EventHub
 from client.log_redaction import AccountRedactingFormatter
 
+_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def get_log_level() -> str:
+    level = os.environ.get("LOG_LEVEL", "INFO").strip().upper()
+    if level not in _LOG_LEVELS:
+        raise SystemExit(
+            f"Invalid LOG_LEVEL={level!r} — must be one of: {', '.join(_LOG_LEVELS)}"
+        )
+    return level
+
+
 # Every record (ours and ib_async's) goes through this handler, whose
 # formatter masks IBKR account IDs before anything reaches the logs.
 _log_handler = logging.StreamHandler()
@@ -23,8 +35,13 @@ _log_handler.setFormatter(AccountRedactingFormatter(
     "%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S",
 ))
 logging.basicConfig(
-    level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+    level=get_log_level(),
     handlers=[_log_handler],
+)
+# At DEBUG this logger writes every raw API message, account balances
+# included, so LOG_LEVEL may raise its level but never lower it below INFO.
+logging.getLogger("ib_async.client").setLevel(
+    max(logging.INFO, logging.getLogger().level)
 )
 log = logging.getLogger("bridge")
 

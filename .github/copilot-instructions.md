@@ -55,7 +55,7 @@ This project (`ibkr_bridge`) and its sibling `relayport` share the same CLI depl
 
 - **`Field(default_factory=list)`** for mutable defaults — only when genuinely optional. Never bare `[]` or `{}`.
 - **No defaults on always-populated fields.** A default makes the field optional in the generated JSON Schema / TS.
-- **`ConfigDict(extra="forbid")`** on external-contract models (API requests/responses, WS envelopes).
+- **`ConfigDict(extra="forbid")`** on the HTTP API request/response models. The `Ws*` models use `extra="allow"` instead: they mirror `ib_async`, which can add fields without notice.
 
 ## Error Handling (MANDATORY)
 

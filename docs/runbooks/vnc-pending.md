@@ -23,9 +23,16 @@ The `caddy reload` is graceful so it won't drop in-flight VNC sessions, but it d
 ```sh
 ssh root@<DROPLET_IP> '
   CADDY=$(docker ps --filter label=com.docker.compose.service=caddy --format "{{.Names}}" | head -1)
-  docker exec "$CADDY" caddy reload --config /etc/caddy/Caddyfile
+  docker exec -i "$CADDY" sh <<"EOF"
+if [ -n "$VNC_SERVER_PASSWORD" ]; then
+  export VNC_BASIC_AUTH_HASH=$(caddy hash-password --plaintext "$VNC_SERVER_PASSWORD")
+fi
+caddy reload --config /etc/caddy/Caddyfile
+EOF
 '
 ```
+
+The `VNC_BASIC_AUTH_HASH` lines are for standalone mode, where the hash exists only in the environment of the running Caddy process. Without them the reload fails there with `username and password cannot be empty or missing`, and Caddy keeps its old config. In shared mode the hash is already written into the snippet, and the lines do nothing.
 
 Then the user reloads the browser tab (preferably in a fresh incognito window — see "Fresh-state test" below).
 
@@ -55,7 +62,24 @@ Expect `b'RFB 003.008\n'`. If you get a timeout or a different banner, the issue
 
 ## Diagnosis
 
-Diagnostic access logging is enabled on the `vnc.example.com` site (added 2026-04-27). It writes to Caddy's stdout. Pull the recent `/websockify` entries:
+Access logging is **off** on the `vnc.example.com` site: it was added on 2026-04-27 for this issue and removed on 2026-05-05. Turn it on first, then reproduce the failure. Turning it on needs a `caddy reload`, which can clear the stuck state, so you may have to wait for the next failure.
+
+Edit the deployed snippet on the droplet:
+
+- standalone → `/opt/ibkr-bridge/infra/caddy/domains/ibkr-vnc.caddy`
+- shared → `/opt/caddy-shared/domains/ibkr-vnc.caddy`
+
+Add this block at the top of the site block, then run the `caddy reload` snippet from "Quick recovery". Check that it reports no `"level":"error"` line: if the reload fails, logging stays off and the missing entries tell you nothing.
+
+```caddyfile
+log {
+    output stdout
+    format console
+    level DEBUG
+}
+```
+
+The entries go to Caddy's stdout. Pull the recent `/websockify` ones:
 
 ```sh
 ssh root@<DROPLET_IP> '
@@ -97,7 +121,7 @@ If incognito works but a normal window doesn't, the user's browser/network stack
 
 ## What's still uncertain
 
-We don't have logs from a failing instance yet (diagnostic logging was only added *after* the failure cleared). Leading hypothesis: a stuck TLS handshake on the WebSocket-specific TCP socket Caddy serves on, possibly cleared by `caddy reload` resetting listeners. Confirming this requires either:
+We don't have logs from a failing instance (diagnostic logging was only added *after* the failure cleared, and has since been removed). Leading hypothesis: a stuck TLS handshake on the WebSocket-specific TCP socket Caddy serves on, possibly cleared by `caddy reload` resetting listeners. Confirming this requires either:
 
 - Catching the issue with diagnostic logging on (next failure → check whether `/websockify` is logged at all)
 - Packet capture during the failure (`tcpdump -i any port 443 -w /tmp/vnc.pcap` on the droplet)
@@ -106,9 +130,4 @@ Until we have either, treat the cause as "unknown, suspected stuck TLS state, re
 
 ## Removing the diagnostic logging
 
-When the issue is confirmed gone (e.g., 30+ days without recurrence, or a confirmed root-cause fix), remove the `log` block from:
-
-- `infra/caddy/domains/ibkr-vnc.caddy` (local source, marked with a 2026-04-27 comment)
-- `/opt/caddy-shared/domains/ibkr-vnc.caddy` (deployed copy on the droplet)
-
-Then run the `caddy reload` snippet from the "Quick recovery" section above.
+When you are done, remove the `log` block from the deployed snippet and run the `caddy reload` snippet from the "Quick recovery" section above. The next `make deploy` also overwrites the snippet with the version in the repo, which has no `log` block. In shared mode it then reloads Caddy; in standalone mode it does not, so logging stays on until you run the reload snippet or `make sync S=caddy` (which restarts Caddy and drops VNC sessions).
