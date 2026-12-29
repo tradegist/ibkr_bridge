@@ -61,7 +61,7 @@ TIME_ZONE=America/New_York
 # Optional: email alerts when ib-gateway exits.
 # 2FA timeouts: stops the restarted container (breaking the restart loop) and sends a "needs 2FA" alert.
 # Unexpected crashes: sends a crash alert.
-# Powered by Resend (https://resend.com). All three vars must be set to enable.
+# Powered by Resend (https://resend.com). Set the first two vars to enable.
 
 # API key from the Resend dashboard (https://resend.com/api-keys).
 # RESEND_API_KEY=re_...

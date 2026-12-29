@@ -32,7 +32,7 @@ These live in `services/bridge/bridge_models.py`. **They mirror the upstream `ib
 
 3. **Update the `# Mirrors ib_async.Foo (ib_async X.Y.Z)` comments** in `bridge_models.py` to the new version.
 
-4. **Update the version-attribution comments in `docs/ARCHITECTURE.md`** (the "Public model inventory" table notes "Mirrors `ib_async.X` (2.1.0)").
+4. **Update the version in the docs**: the "Public model inventory" table of `docs/ARCHITECTURE.md`, the WebSocket section of `README.md`, and `services/bridge/CLAUDE.md` with its mirror `.github/instructions/bridge.instructions.md`. `git grep -n '2\.1\.0' -- '*.md'` finds them.
 
 5. **Run the full check pipeline:**
    ```bash

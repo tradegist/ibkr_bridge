@@ -23,7 +23,7 @@ _LOAD_ENV_FILES = for f in .env .env.droplet; do if [ -f "$$f" ]; then . "./$$f"
 _RESOLVE_ENV = env="$$($(_LOAD_ENV_FILES) if [ -n "$$BRIDGE_ENV" ]; then echo "BRIDGE_ENV was renamed to CLI_ENV: unset it and use ENV=local or ENV=prod instead" >&2; exit 1; fi; echo "$${CLI_ENV:-$${DEFAULT_CLI_ENV:-prod}}")" || exit 1; [ -n "$(ENV)" ] && env="$(ENV)"; case "$$env" in local|prod) ;; *) echo "Invalid ENV / CLI_ENV / DEFAULT_CLI_ENV '$$env': must be local or prod" >&2; exit 1 ;; esac;
 
 help: ## Show available commands
-	@grep -E '^[a-zA-Z_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-12s %s\n", $$1, $$2}'
 
 setup: ## Create .venv and install all dependencies
 	@test -d .venv || python3 -m venv .venv

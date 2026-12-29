@@ -50,7 +50,7 @@ Templates live in `env_examples/`. `make setup` auto-copies `env_examples/env` �
 
 - **`route_prefixes=["/ibkr"]`** — single prefix, no trailing slash. Validation uses `path.startswith(f"{prefix}/")`, so `/ibkr` covers `/ibkr/order`, `/ibkr/trades`, `/ibkr/ws/events`, etc.
 - **`required_env`** — `DO_API_TOKEN`, `TWS_USERID`, `TWS_PASSWORD`, `VNC_SERVER_PASSWORD`, `API_TOKEN`, `VNC_DOMAIN`, `SITE_DOMAIN`. Currently enforced for standalone deploy when any required var is missing or empty; `sync` and shared deploy do not validate this list.
-- **`service_map`** — maps CLI aliases to compose service names (`{"gateway": "ib-gateway", "ib-gateway": "ib-gateway", "novnc": "novnc", "vnc": "novnc", "caddy": "caddy", "relay": "bridge", "bridge": "bridge", "controller": "gateway-controller", "gateway-controller": "gateway-controller"}`). Used by `make logs S=<alias>`, `make sync S=<alias>`, etc. Aliases are intentional ergonomic shortcuts (e.g. `vnc` → `novnc`, `gateway` → `ib-gateway`).
+- **`service_map`** — maps CLI aliases to compose service names (`{"gateway": "ib-gateway", "ib-gateway": "ib-gateway", "novnc": "novnc", "vnc": "novnc", "caddy": "caddy", "relay": "bridge", "bridge": "bridge", "controller": "gateway-controller", "gateway-controller": "gateway-controller"}`). Used by `make sync S=<alias>` only: `make logs` passes `S` to Compose as is, so it needs the real service name (`ib-gateway`, not `gateway`). Aliases are intentional ergonomic shortcuts (e.g. `vnc` → `novnc`, `gateway` → `ib-gateway`).
 - **`terraform_vars`** — maps env var names to Terraform variable names for `TF_VAR_*` export.
 
 When adding a new service: extend `service_map` (alias + container name), `route_prefixes` (if it has a Caddy route), `required_env` (if it has an auth token), and the relevant terraform vars.
@@ -65,14 +65,14 @@ Controlled by `DEPLOY_MODE` in `.env.droplet` (required, validated before any de
 - Terraform only creates infrastructure — cloud-init creates a 2 GB swap file, installs Docker and creates the project directory. The CLI handles all file transfer and service startup.
 - **`cloud-init.sh` only runs when a droplet is created.** The droplet resource sets `lifecycle { ignore_changes = [user_data] }` because DigitalOcean can't change `user_data` in place — without it, any edit to `cloud-init.sh` would make the next `make deploy` (`terraform apply -auto-approve`) destroy and recreate the droplet. Apply cloud-init changes to an existing droplet by hand over SSH.
 - After deploy, add `DROPLET_IP` from terraform output to `.env.droplet` for `make sync`.
-- `DO_API_TOKEN` can be removed after first deploy for security.
+- `DO_API_TOKEN` can be removed after a deploy for security. `make sync` does not need it, but `deploy`, `pause`, `resume` and `destroy` do.
 
 ### Shared Mode (`DEPLOY_MODE=shared`)
 
 - Set `DROPLET_IP` and `SSH_KEY` in `.env.droplet` (CLI-only — never pushed) and `SHARED_NETWORK` in `.env` (no `DO_API_TOKEN` needed). `SHARED_NETWORK` is **required** — CLI fails fast with a clear error if unset. Keeping it in `.env` (rather than `.env.droplet`) means a manual `docker compose up` on the droplet — bypassing the CLI — also finds it via Compose env-file interpolation.
 - `make deploy` rsyncs files, pushes `.env`, ensures the shared Docker network exists on the droplet, and starts services with `docker-compose.shared.yml` + `docker-compose.shared-network.yml` overlays.
 - `docker-compose.shared.yml` disables Caddy (the host project runs it). `docker-compose.shared-network.yml` marks the shared network as `external: true`.
-- Caddy snippet files must be deployed to the host project's Caddy to enable routing.
+- `make deploy` also templates the Caddy snippets, copies them to `/opt/caddy-shared/` and reloads the host project's Caddy. `make sync` does not: after changing a snippet, a domain or the VNC password, run `make deploy`.
 - `make sync` uses both overlays automatically.
 
 ### Shared Network (`SHARED_NETWORK`)

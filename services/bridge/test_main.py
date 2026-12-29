@@ -1,4 +1,4 @@
-"""Unit tests for main.py — graceful shutdown on SIGTERM."""
+"""Unit tests for main.py — log level and graceful shutdown on SIGTERM."""
 
 import asyncio
 import os
@@ -8,6 +8,24 @@ from unittest.mock import MagicMock, patch
 
 import main
 from client import IBClient
+
+
+class TestGetLogLevel(unittest.TestCase):
+    def test_defaults_to_info(self) -> None:
+        with patch.dict(os.environ):
+            os.environ.pop("LOG_LEVEL", None)
+            self.assertEqual(main.get_log_level(), "INFO")
+
+    def test_value_is_stripped_and_case_insensitive(self) -> None:
+        with patch.dict(os.environ, {"LOG_LEVEL": " debug "}):
+            self.assertEqual(main.get_log_level(), "DEBUG")
+
+    def test_unknown_level_exits(self) -> None:
+        with (
+            patch.dict(os.environ, {"LOG_LEVEL": "verbose"}),
+            self.assertRaisesRegex(SystemExit, "Invalid LOG_LEVEL='VERBOSE'"),
+        ):
+            main.get_log_level()
 
 
 class TestGracefulShutdown(unittest.IsolatedAsyncioTestCase):

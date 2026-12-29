@@ -17,7 +17,7 @@ infra/caddy/
   Caddyfile              # Shell: imports from sites/, domains/, and shared dirs
   docker-entrypoint.sh   # Hashes VNC_SERVER_PASSWORD → VNC_BASIC_AUTH_HASH, then starts Caddy
   sites/
-    ibkr-bridge.caddy    # SITE_DOMAIN route handlers (/ibkr/order, /ibkr/trades, /ibkr/ws/events, /health)
+    ibkr-bridge.caddy    # SITE_DOMAIN route handlers (/ibkr/order, /ibkr/trades, /ibkr/ws/events, /ibkr/health)
   domains/
     ibkr-vnc.caddy       # VNC_DOMAIN routes (noVNC + gateway-controller, basic auth)
 ```
@@ -51,7 +51,7 @@ A single `/ibkr` prefix covers `/ibkr/order`, `/ibkr/trades`, `/ibkr/ws/events`,
 
 ## VNC basic auth
 
-- The entire VNC domain is protected by HTTP Basic Auth. Caddy's `basic_auth` directive uses a bcrypt hash of `VNC_SERVER_PASSWORD`, generated at container startup by `infra/caddy/docker-entrypoint.sh`.
+- The entire VNC domain is protected by HTTP Basic Auth. Caddy's `basic_auth` directive uses a bcrypt hash of `VNC_SERVER_PASSWORD`. In standalone mode `infra/caddy/docker-entrypoint.sh` generates it at container startup. In shared mode this project's Caddy does not run: `make deploy` generates it with `htpasswd` (or takes `VNC_BASIC_AUTH_HASH` from `.env`) and writes it into the snippet.
 - Username defaults to `admin`; override via `VNC_BASIC_AUTH_USER` env var.
 
 ## noVNC

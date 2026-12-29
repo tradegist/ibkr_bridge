@@ -15,7 +15,7 @@ Test conventions and the two-location model layout. Service-specific rules live 
 
 - **`services/bridge/bridge_models.py`** is the single source of truth for all public bridge types (HTTP API + WS events + Literal aliases). Every type listed in `schema_gen.py:SCHEMA_MODELS` is regenerated to TypeScript + Python type packages via `make types`. **Do not add internal/private helpers here** — they leak into the generated public types.
 - **`services/shared/__init__.py`** is reserved for future shared/common types. When shared models are added, register them under a new `"shared"` entry in `schema_gen.py:SCHEMA_MODELS` and update the hand-maintained `types/typescript/index.d.ts` barrel.
-- All external-contract models use `ConfigDict(extra="forbid")` for strict validation.
+- HTTP API models use `ConfigDict(extra="forbid")` for strict validation. The `Ws*` models use `extra="allow"`: they mirror `ib_async`, which can add fields without notice.
 - After modifying `bridge_models.py`, run `make types` to regenerate the TypeScript + Python type packages.
 
 ## Test File Convention
@@ -62,5 +62,5 @@ Test conventions and the two-location model layout. Service-specific rules live 
 - **`make e2e-up` waits up to 240 seconds** for the IB Gateway to connect. It detects session conflicts ("Existing session detected") and Gateway exits, failing fast with actionable error messages.
 - **`make e2e-run`** restarts the `bridge` container (to pick up code changes from volume mounts), then runs the E2E tests. Safe to call repeatedly during development.
 - **Test bridge runs on `localhost:15010`** with hardcoded token `test-token`.
-- `make e2e` starts the stack, runs pytest, tears down. Always cleans up.
+- `make e2e` starts the stack, runs pytest, tears down, even when a test fails. It leaves the stack running if it was already up.
 - `make e2e-up` / `make e2e-down` for manual stack management during debugging.
