@@ -76,7 +76,7 @@ typecheck: ## Run mypy strict type checking
 	MYPYPATH=services/bridge $(PYTHON) -m mypy services/bridge/
 	$(PYTHON) -m mypy services/shared/
 	$(PYTHON) -m mypy schema_gen.py gen_python_types.py gen_ts_barrels.py
-	$(PYTHON) -m mypy --follow-imports=silent cli/order.py cli/env_files.py cli/check_local_env.py cli/conftest.py cli/test_cli.py cli/test_env_files.py cli/core/secret_files.py cli/core/test_secret_files.py cli/core/test_sync.py
+	$(PYTHON) -m mypy --follow-imports=silent cli/order.py cli/env_files.py cli/check_local_env.py cli/conftest.py cli/test_cli.py cli/test_env_files.py cli/test_makefile.py cli/core/secret_files.py cli/core/test_compose_files.py cli/core/test_secret_files.py cli/core/test_sync.py
 	$(PYTHON) -m mypy types/python/ibkr_bridge_types/
 	$(TSC) --noEmit -p types/typescript/
 
@@ -162,7 +162,7 @@ logs: ## Stream service logs (S=service ENV=local)
 		$(_LOAD_ENV_FILES) \
 		[ -n "$$DROPLET_IP" ] || { echo "Error: DROPLET_IP not set — run 'make deploy' first"; exit 1; }; \
 		ssh -i $${SSH_KEY:-~/.ssh/$(PROJECT)} root@$$DROPLET_IP \
-			"cd /opt/$(PROJECT) && docker compose logs -f --tail=200 $(S)"; \
+			"cd /opt/$(PROJECT) && docker compose -f docker-compose.yml logs -f --tail=200 $(S)"; \
 	fi
 
 stats: ## Show container resource usage
@@ -181,7 +181,7 @@ gateway: ## Start IB Gateway container + show connection status
 	@. ./.env; . ./.env.droplet 2>/dev/null; \
 	[ -n "$$DROPLET_IP" ] || { echo "Error: DROPLET_IP not set — run 'make deploy' first"; exit 1; }; \
 	ssh -i $${SSH_KEY:-~/.ssh/$(PROJECT)} root@$$DROPLET_IP \
-		"cd /opt/$(PROJECT) && docker compose start ib-gateway && sleep 5 && curl -sf http://localhost:15101/health | python3 -m json.tool"
+		"cd /opt/$(PROJECT) && docker compose -f docker-compose.yml start ib-gateway && sleep 5 && curl -sf http://localhost:15101/health | python3 -m json.tool"
 
 ssh: ## SSH into droplet
 	@. ./.env; . ./.env.droplet 2>/dev/null; \
