@@ -147,6 +147,7 @@ python3 -m cli order -5 TSLA LMT 250.00
 
 ## Docker
 
+- **Every command that starts services on the droplet names its compose files (MANDATORY)**, `-f docker-compose.yml` even when there is no overlay. Left out, Compose takes them from a `COMPOSE_FILE` line of the droplet's `.env`, which could start the services with `docker-compose.local.yml`. `cli/core/test_compose_files.py` checks `sync`, both deploys, `resume` and `compose_invocation()`; add a new such command there.
 - **Never use `env_file:` in service definitions.** Always declare each env var explicitly in the `environment:` block with `${VAR}` interpolation. Prevents `.env` from leaking across compose override files.
 - **`.dockerignore` uses an allowlist** (`*` then `!services/bridge/**`). Tests, `__pycache__`, and the Dockerfile itself are re-excluded.
 - The bridge Dockerfile uses directory COPYs (`COPY services/bridge/client/ ./client/`, `COPY services/bridge/bridge_routes/ ./bridge_routes/`) so new files are picked up automatically.
