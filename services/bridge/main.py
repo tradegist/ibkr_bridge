@@ -38,6 +38,11 @@ logging.basicConfig(
     level=get_log_level(),
     handlers=[_log_handler],
 )
+# At DEBUG this logger writes every raw API message, account balances
+# included, so LOG_LEVEL may raise its level but never lower it below INFO.
+logging.getLogger("ib_async.client").setLevel(
+    max(logging.INFO, logging.getLogger().level)
+)
 log = logging.getLogger("bridge")
 
 # How long AppRunner.cleanup() waits for in-flight request handlers once

@@ -23,9 +23,16 @@ The `caddy reload` is graceful so it won't drop in-flight VNC sessions, but it d
 ```sh
 ssh root@<DROPLET_IP> '
   CADDY=$(docker ps --filter label=com.docker.compose.service=caddy --format "{{.Names}}" | head -1)
-  docker exec "$CADDY" caddy reload --config /etc/caddy/Caddyfile
+  docker exec -i "$CADDY" sh <<"EOF"
+if [ -n "$VNC_SERVER_PASSWORD" ]; then
+  export VNC_BASIC_AUTH_HASH=$(caddy hash-password --plaintext "$VNC_SERVER_PASSWORD")
+fi
+caddy reload --config /etc/caddy/Caddyfile
+EOF
 '
 ```
+
+The `VNC_BASIC_AUTH_HASH` lines are for standalone mode, where the hash exists only in the environment of the running Caddy process. Without them the reload fails there with `username and password cannot be empty or missing`, and Caddy keeps its old config. In shared mode the hash is already written into the snippet, and the lines do nothing.
 
 Then the user reloads the browser tab (preferably in a fresh incognito window — see "Fresh-state test" below).
 
@@ -62,7 +69,7 @@ Edit the deployed snippet on the droplet:
 - standalone → `/opt/ibkr-bridge/infra/caddy/domains/ibkr-vnc.caddy`
 - shared → `/opt/caddy-shared/domains/ibkr-vnc.caddy`
 
-Add this block at the top of the site block, then run the `caddy reload` snippet from "Quick recovery":
+Add this block at the top of the site block, then run the `caddy reload` snippet from "Quick recovery". Check that it reports no `"level":"error"` line: if the reload fails, logging stays off and the missing entries tell you nothing.
 
 ```caddyfile
 log {
@@ -123,4 +130,4 @@ Until we have either, treat the cause as "unknown, suspected stuck TLS state, re
 
 ## Removing the diagnostic logging
 
-When you are done, remove the `log` block from the deployed snippet and run the `caddy reload` snippet from the "Quick recovery" section above. The next `make deploy` also overwrites the snippet with the version in the repo, which has no `log` block.
+When you are done, remove the `log` block from the deployed snippet and run the `caddy reload` snippet from the "Quick recovery" section above. The next `make deploy` also overwrites the snippet with the version in the repo, which has no `log` block. In shared mode it then reloads Caddy; in standalone mode it does not, so logging stays on until you run the reload snippet or `make sync S=caddy` (which restarts Caddy and drops VNC sessions).

@@ -50,6 +50,7 @@ TIME_ZONE=America/New_York
 
 # Bridge service log level (default: INFO)
 # Valid values: DEBUG, INFO, WARNING, ERROR, CRITICAL
+# DEBUG leaves out ib_async's raw API messages: they contain account balances.
 # LOG_LEVEL=INFO
 
 # Docker network name for cross-project communication on the same droplet.

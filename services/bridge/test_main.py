@@ -1,9 +1,12 @@
-"""Unit tests for main.py — log level and graceful shutdown on SIGTERM."""
+"""Unit tests for main.py — logging setup and graceful shutdown on SIGTERM."""
 
 import asyncio
 import os
 import signal
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import main
@@ -26,6 +29,41 @@ class TestGetLogLevel(unittest.TestCase):
             self.assertRaisesRegex(SystemExit, "Invalid LOG_LEVEL='VERBOSE'"),
         ):
             main.get_log_level()
+
+
+class TestWireLogger(unittest.TestCase):
+    """LOG_LEVEL must never turn on ib_async's raw API message log."""
+
+    def _logged(self, log_level: str) -> str:
+        """Import main in a fresh interpreter and return what it logs.
+
+        Logging is configured at import, and pytest's own root handlers
+        turn basicConfig into a no-op in this process.
+        """
+        script = (
+            "import logging, main\n"
+            "logging.getLogger('ib-client').debug('bridge-debug')\n"
+            "logging.getLogger('ib_async.client').debug('wire-debug')\n"
+            "logging.getLogger('ib_async.client').info('wire-info')\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=Path(main.__file__).parent,
+            env={**os.environ, "LOG_LEVEL": log_level},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stderr
+
+    def test_debug_leaves_out_raw_messages(self) -> None:
+        out = self._logged("DEBUG")
+        self.assertIn("bridge-debug", out)
+        self.assertIn("wire-info", out)
+        self.assertNotIn("wire-debug", out)
+
+    def test_higher_level_still_applies(self) -> None:
+        self.assertNotIn("wire-info", self._logged("WARNING"))
 
 
 class TestGracefulShutdown(unittest.IsolatedAsyncioTestCase):
