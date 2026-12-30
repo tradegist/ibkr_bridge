@@ -95,18 +95,19 @@ Empty diff = rules match. Anything else = a rule drifted between the two.
 
 ## When to move a rule
 
-| Lives where? | When | Why |
-| --- | --- | --- |
-| Root | Applies repo-wide or could be violated in any file | Always-on for safety |
-| Directory CLAUDE.md | Only applies in that subtree | Lazy-load saves context |
-| Skill | Multi-step procedure for a rare task | Zero context cost until invoked |
-| ARCHITECTURE.md | Descriptive prose, not enforceable | Reference, not a rule |
+| Lives where?        | When                                               | Why                             |
+| ------------------- | -------------------------------------------------- | ------------------------------- |
+| Root                | Applies repo-wide or could be violated in any file | Always-on for safety            |
+| Directory CLAUDE.md | Only applies in that subtree                       | Lazy-load saves context         |
+| Skill               | Multi-step procedure for a rare task               | Zero context cost until invoked |
+| ARCHITECTURE.md     | Descriptive prose, not enforceable                 | Reference, not a rule           |
 
 If a rule appears in three places, collapse it. Cross-reference instead of duplicating.
 
 ## Verifying Claude loads what you expect
 
 When working in `services/bridge/`, Claude should have:
+
 1. Root `CLAUDE.md` (always).
 2. `services/CLAUDE.md` (descendant, loaded on first read).
 3. `services/bridge/CLAUDE.md` (descendant, loaded on first read).

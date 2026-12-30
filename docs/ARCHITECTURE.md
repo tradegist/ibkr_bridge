@@ -6,14 +6,14 @@ Descriptive overview of how the system fits together. **Enforceable rules** live
 
 Six Docker containers in a single Compose stack on a DigitalOcean droplet:
 
-| Service | Role |
-| --- | --- |
-| `ib-gateway` | IB Gateway (Java) — TWS API on 4003/4004, VNC on 5900. Image: `ghcr.io/gnzsnz/ib-gateway`. `restart: unless-stopped`. `AUTO_RESTART_TIME` (default `11:30 PM`) — IBC restarts IB Gateway daily at that time, reusing the session so the restart skips 2FA; the first restart after Sunday 01:00 ET each week needs a full 2FA login. After the weekly session expiry, the container exits needing 2FA; `monitor-gateway` stops it (breaking the restart loop) and sends an alert. Healthcheck uses an RFB banner probe (reads `RFB 003.xxx` from port 5900) rather than a TCP-only check — x11vnc accumulates CLOSE_WAIT sockets and accepts TCP connections while being unable to serve clients. |
-| `bridge` | Python REST/WS API — connects to Gateway via `ib_async`, exposes `/ibkr/order`, `/ibkr/trades`, `/ibkr/ws/events`, `/health`. |
-| `novnc` | Browser-based VNC client for 2FA and Gateway monitoring. RFB-banner health check. Browser auto-retries on disconnect. |
-| `caddy` | Reverse proxy with automatic HTTPS (Let's Encrypt). Routes API and VNC traffic. |
-| `gateway-controller` | Alpine + Docker CLI — HTTP endpoints to start/check the Gateway via Docker socket. Runs a background `monitor-gateway` daemon that sends Resend email alerts on unexpected ib-gateway exits. On 2FA exits, stops the restarted container (breaking `restart: unless-stopped`) and sends a "needs 2FA" alert. |
-| `autoheal` | Watches containers labelled `autoheal=true` and restarts them when unhealthy. Restarts `novnc` when VNC backend is unreachable. |
+| Service              | Role                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ib-gateway`         | IB Gateway (Java) — TWS API on 4003/4004, VNC on 5900. Image: `ghcr.io/gnzsnz/ib-gateway`. `restart: unless-stopped`. `AUTO_RESTART_TIME` (default `11:30 PM`) — IBC restarts IB Gateway daily at that time, reusing the session so the restart skips 2FA; the first restart after Sunday 01:00 ET each week needs a full 2FA login. After the weekly session expiry, the container exits needing 2FA; `monitor-gateway` stops it (breaking the restart loop) and sends an alert. Healthcheck uses an RFB banner probe (reads `RFB 003.xxx` from port 5900) rather than a TCP-only check — x11vnc accumulates CLOSE_WAIT sockets and accepts TCP connections while being unable to serve clients. |
+| `bridge`             | Python REST/WS API — connects to Gateway via `ib_async`, exposes `/ibkr/order`, `/ibkr/trades`, `/ibkr/ws/events`, `/health`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `novnc`              | Browser-based VNC client for 2FA and Gateway monitoring. RFB-banner health check. Browser auto-retries on disconnect.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `caddy`              | Reverse proxy with automatic HTTPS (Let's Encrypt). Routes API and VNC traffic.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `gateway-controller` | Alpine + Docker CLI — HTTP endpoints to start/check the Gateway via Docker socket. Runs a background `monitor-gateway` daemon that sends Resend email alerts on unexpected ib-gateway exits. On 2FA exits, stops the restarted container (breaking `restart: unless-stopped`) and sends a "needs 2FA" alert.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `autoheal`           | Watches containers labelled `autoheal=true` and restarts them when unhealthy. Restarts `novnc` when VNC backend is unreachable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 All secrets are injected via `.env` → `environment:` in `docker-compose.yml`. Caddy reads `SITE_DOMAIN` and `VNC_DOMAIN` from env vars. On a developer's machine, `.env.local` takes the place of `.env`.
 
@@ -136,13 +136,13 @@ All survive reconnects because they live on the `IB` object (created once in `__
 
 ### Cross-user fill reconciliation
 
-`ib_async` only emits `execDetailsEvent` for **live** fills (`isLive=True` gate in `wrapper.execDetails`) and only emits `commissionReportEvent` when the trade is in `permId2Trade`. Neither is true for orders placed by a *different* IBKR user on the same account (e.g. mobile login as User B while the bridge runs as User A).
+`ib_async` only emits `execDetailsEvent` for **live** fills (`isLive=True` gate in `wrapper.execDetails`) and only emits `commissionReportEvent` when the trade is in `permId2Trade`. Neither is true for orders placed by a _different_ IBKR user on the same account (e.g. mobile login as User B while the bridge runs as User A).
 
 To surface those fills, `_on_position` schedules `_reconcile_executions`, which calls `reqExecutionsAsync()` and **manually broadcasts** each returned `Fill` as `commissionReportEvent` with `source="reconciled"`. Key safeguards:
 
 - **Concurrent positionEvents are coalesced** (single in-flight task).
 - **Initial-sync gate** (`INITIAL_SYNC_GRACE_SECONDS=1.0`, armed by `connectedEvent`) suppresses reconciles during the post-connect position flood. The pending `_mark_synced` timer is tracked on `self._sync_timer` and **cancelled on every reconnect** so a rapid disconnect/reconnect inside the grace window doesn't let a stale timer open the gate during the next connection's position flood.
-- **`on_disconnect` closes the gate** and cancels the pending timer and any in-flight reconcile. `connectAsync` replays positions *before* `connectedEvent` fires, so a gate left open from the previous session would let the reconnect's position flood schedule a reconcile mid-handshake.
+- **`on_disconnect` closes the gate** and cancels the pending timer and any in-flight reconcile. `connectAsync` replays positions _before_ `connectedEvent` fires, so a gate left open from the previous session would let the reconnect's position flood schedule a reconcile mid-handshake.
 - **Settle delay** (`RECONCILE_SETTLE_SECONDS=1.0`) lets the matching commission report land on the same `Fill` before reading.
 - **Per-fill failure isolation** — each `_broadcast_fill` call is wrapped in its own try/except. An execId is added to `_broadcast_exec_ids` **only after a successful broadcast**, so a fill that raised is eligible for retry on the next reconcile.
 
@@ -169,10 +169,10 @@ In Python, `WsEnvelope` is a `TypeAlias` (not a class). Consumers validating raw
 
 ## Models — two locations
 
-| File | Domain | Status |
-| --- | --- | --- |
-| `services/shared/__init__.py` | Cross-project shared types (future `IbkrBridge` TS namespace) | Reserved; currently no models defined |
-| `services/bridge/bridge_models.py` | All bridge HTTP + WS types (`IbkrBridgeHttp` TS namespace) | Single source of truth |
+| File                               | Domain                                                        | Status                                |
+| ---------------------------------- | ------------------------------------------------------------- | ------------------------------------- |
+| `services/shared/__init__.py`      | Cross-project shared types (future `IbkrBridge` TS namespace) | Reserved; currently no models defined |
+| `services/bridge/bridge_models.py` | All bridge HTTP + WS types (`IbkrBridgeHttp` TS namespace)    | Single source of truth                |
 
 When shared types are added to `services/shared/`, register them under a new `"shared"` entry in `schema_gen.py:SCHEMA_MODELS`, create `types/typescript/shared/`, and update the hand-maintained `types/typescript/index.d.ts` barrel to export `IbkrBridge`.
 
@@ -180,25 +180,25 @@ When shared types are added to `services/shared/`, register them under a new `"s
 
 Generated under the `IbkrBridgeHttp` namespace:
 
-| Model | Direction | Description |
-| --- | --- | --- |
-| `PlaceOrderPayload` | Inbound | `POST /ibkr/order` request body (contract + order) |
-| `ContractPayload` | Inbound | Contract fields (symbol, secType, exchange, currency, primaryExchange) |
-| `OrderPayload` | Inbound | Order fields (action, qty, type, price, tif, outsideRth) |
-| `PlaceOrderResponse` | Outbound | Order placement result (status, orderId, etc.) |
-| `HealthResponse` | Outbound | `GET /health` response |
-| `ListTradesResponse` | Outbound | `GET /ibkr/trades` response (array of TradeDetail) |
-| `TradeDetail` | Outbound | Order + status + fills |
-| `FillDetail` | Outbound | Single execution fill within a trade |
-| `WsEnvelope` | Outbound | Discriminated union: `WsStatusEnvelope \| WsFillEnvelope` |
-| `WsStatusEnvelope` | Outbound | Connection status (`type`, `seq`, `bridgeId`, `timestamp`) |
-| `WsFillEnvelope` | Outbound | Fill event (`type`, `seq`, `bridgeId`, `timestamp`, `fill`, `source`, `isBookTrade`) |
-| `WsFill` | Outbound | Fill payload (contract + execution + commissionReport) |
-| `WsContract` | Outbound | Mirrors `ib_async.Contract` (2.1.0) |
-| `WsExecution` | Outbound | Mirrors `ib_async.Execution` (2.1.0) |
-| `WsCommissionReport` | Outbound | Mirrors `ib_async.CommissionReport` (2.1.0) |
-| `WsComboLeg` | Outbound | Mirrors `ib_async.ComboLeg` (2.1.0) |
-| `WsDeltaNeutralContract` | Outbound | Mirrors `ib_async.DeltaNeutralContract` (2.1.0) |
+| Model                    | Direction | Description                                                                          |
+| ------------------------ | --------- | ------------------------------------------------------------------------------------ |
+| `PlaceOrderPayload`      | Inbound   | `POST /ibkr/order` request body (contract + order)                                   |
+| `ContractPayload`        | Inbound   | Contract fields (symbol, secType, exchange, currency, primaryExchange)               |
+| `OrderPayload`           | Inbound   | Order fields (action, qty, type, price, tif, outsideRth)                             |
+| `PlaceOrderResponse`     | Outbound  | Order placement result (status, orderId, etc.)                                       |
+| `HealthResponse`         | Outbound  | `GET /health` response                                                               |
+| `ListTradesResponse`     | Outbound  | `GET /ibkr/trades` response (array of TradeDetail)                                   |
+| `TradeDetail`            | Outbound  | Order + status + fills                                                               |
+| `FillDetail`             | Outbound  | Single execution fill within a trade                                                 |
+| `WsEnvelope`             | Outbound  | Discriminated union: `WsStatusEnvelope \| WsFillEnvelope`                            |
+| `WsStatusEnvelope`       | Outbound  | Connection status (`type`, `seq`, `bridgeId`, `timestamp`)                           |
+| `WsFillEnvelope`         | Outbound  | Fill event (`type`, `seq`, `bridgeId`, `timestamp`, `fill`, `source`, `isBookTrade`) |
+| `WsFill`                 | Outbound  | Fill payload (contract + execution + commissionReport)                               |
+| `WsContract`             | Outbound  | Mirrors `ib_async.Contract` (2.1.0)                                                  |
+| `WsExecution`            | Outbound  | Mirrors `ib_async.Execution` (2.1.0)                                                 |
+| `WsCommissionReport`     | Outbound  | Mirrors `ib_async.CommissionReport` (2.1.0)                                          |
+| `WsComboLeg`             | Outbound  | Mirrors `ib_async.ComboLeg` (2.1.0)                                                  |
+| `WsDeltaNeutralContract` | Outbound  | Mirrors `ib_async.DeltaNeutralContract` (2.1.0)                                      |
 
 Literal type aliases exported alongside the models: `Action`, `ExecSide`, `OrderType`, `SecType`, `TimeInForce`, `WsEventType`, `WsEventSource`.
 
@@ -231,11 +231,11 @@ See [cli/CLAUDE.md](../cli/CLAUDE.md) for the full deploy/sync rules and rsync i
 
 This repo splits AI instruction files into these layers:
 
-| Layer | Location | When loaded by Claude |
-| --- | --- | --- |
-| **Always-on rules** | Root `CLAUDE.md` | Every session |
-| **Directory-scoped rules** | `<dir>/CLAUDE.md` | On demand, when Claude reads a file in that subtree |
-| **Playbooks** | `.claude/skills/<name>/SKILL.md` | Only when the skill is invoked |
-| **Architecture prose** (this doc) | `docs/ARCHITECTURE.md` | Not auto-loaded — read on demand via Read/Grep |
+| Layer                             | Location                         | When loaded by Claude                               |
+| --------------------------------- | -------------------------------- | --------------------------------------------------- |
+| **Always-on rules**               | Root `CLAUDE.md`                 | Every session                                       |
+| **Directory-scoped rules**        | `<dir>/CLAUDE.md`                | On demand, when Claude reads a file in that subtree |
+| **Playbooks**                     | `.claude/skills/<name>/SKILL.md` | Only when the skill is invoked                      |
+| **Architecture prose** (this doc) | `docs/ARCHITECTURE.md`           | Not auto-loaded — read on demand via Read/Grep      |
 
 The same split is mirrored to GitHub Copilot via `.github/copilot-instructions.md` (universal) and `.github/instructions/*.instructions.md` (path-scoped with `applyTo:` frontmatter). See [docs/INSTRUCTION_FILES.md](INSTRUCTION_FILES.md) for the maintenance contract.

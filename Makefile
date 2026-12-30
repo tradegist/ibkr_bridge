@@ -1,13 +1,16 @@
-.PHONY: setup deploy destroy pause resume sync sanity-check-deployment order types test typecheck lint e2e e2e-up e2e-run e2e-down check-local-env local-up local-down logs stats gateway ssh help
+.PHONY: setup deploy destroy pause resume sync sanity-check-deployment order types test typecheck lint markdown-format e2e e2e-up e2e-run e2e-down check-local-env local-up local-down logs stats gateway ssh help
 
 PROJECT = ibkr-bridge
 PYTHON ?= .venv/bin/python3
-# Pin tool versions so `make types` is deterministic across machines/CI.
+# Pin tool versions so `make types`, `make typecheck` and `make lint` are
+# deterministic across machines/CI.
 # Bumping these is an explicit, reviewable change.
 JSON2TS_VERSION = 15.0.4
 TYPESCRIPT_VERSION = 5.6.3
+PRETTIER_VERSION = 3.10.3
 JSON2TS = npx --yes -p json-schema-to-typescript@$(JSON2TS_VERSION) json2ts
 TSC = npx --yes -p typescript@$(TYPESCRIPT_VERSION) tsc
+PRETTIER = npx --yes -p prettier@$(PRETTIER_VERSION) prettier
 E2E_ENV = .env.test
 E2E_COMPOSE = docker compose -f docker-compose.yml -f docker-compose.test.yml -p $(PROJECT)-test --env-file $(E2E_ENV)
 E2E_COMPOSE_DOWN = docker compose -f docker-compose.yml -f docker-compose.test.yml -p $(PROJECT)-test --env-file $(E2E_ENV)
@@ -80,9 +83,15 @@ typecheck: ## Run mypy strict type checking
 	$(PYTHON) -m mypy types/python/ibkr_bridge_types/
 	$(TSC) --noEmit -p types/typescript/
 
-lint: ## Run ruff linter (use FIX=1 to auto-fix)
+lint: markdown-format ## Run ruff linter (use FIX=1 to auto-fix) + format the Markdown files (Prettier)
 	$(PYTHON) -m ruff check services/bridge/ services/shared/ cli/ schema_gen.py gen_python_types.py gen_ts_barrels.py types/python/ibkr_bridge_types/ $(if $(FIX),--fix)
 	@if grep -rn '__all__' services/ types/ cli/ --include='*.py'; then echo "ERROR: __all__ is banned — use explicit re-exports"; exit 1; fi
+
+# Every Markdown file that git tracks or would track. With Prettier's defaults:
+# what an editor that formats on save applies.
+markdown-format: ## Format the Markdown files (Prettier, rewrites files)
+	@git ls-files -z --cached --others --exclude-standard -- '*.md' \
+		| xargs -0 $(PRETTIER) --write --log-level warn
 
 e2e-up: ## Start E2E test stack (ib-gateway + bridge, paper account)
 	@test -f $(E2E_ENV) || { echo "ERROR: $(E2E_ENV) not found — copy env_examples/env.test to .env.test and fill in credentials"; exit 1; }

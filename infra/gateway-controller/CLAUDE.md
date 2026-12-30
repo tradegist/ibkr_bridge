@@ -23,6 +23,7 @@ fi
 ```
 
 This is robust across:
+
 - Project name changes (e.g. `ibkr-bridge` vs `ibkr-bridge-test`).
 - Compose naming conventions (`<project>-<service>-1` vs `<project>_<service>_1`).
 - Multi-instance hosts (the `COMPOSE_PROJECT_NAME` filter prevents cross-project matches).
@@ -67,6 +68,7 @@ After the weekly IBKR session expiry, the container exits needing 2FA. Because `
 ## Caddy routing
 
 The VNC site (`infra/caddy/domains/ibkr-vnc.caddy`) routes:
+
 - `/gateway/cgi-bin/start-gateway` → `gateway-controller:9000/cgi-bin/start-gateway`
 - `/gateway/cgi-bin/gateway-status` → `gateway-controller:9000/cgi-bin/gateway-status`
 

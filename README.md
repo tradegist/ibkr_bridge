@@ -497,7 +497,8 @@ All operations are available via `make`. Run `make help` to see the full list:
   make types       Regenerate TypeScript + Python types from Pydantic models
   make test        Run unit tests (pytest)
   make typecheck   Run mypy strict type checking
-  make lint        Run ruff linter (FIX=1 to auto-fix)
+  make lint        Run ruff linter (FIX=1 to auto-fix) + Prettier on the Markdown files
+  make markdown-format  Format the Markdown files (Prettier, rewrites files)
   make e2e         Run E2E tests (starts/stops stack automatically)
   make e2e-up      Start E2E test stack (ib-gateway + bridge)
   make e2e-run     Run E2E tests (stack must be up)
@@ -538,7 +539,7 @@ make order Q=1 SYM=AAPL T=LMT P=150 RTH=1            # Allow outside RTH
 make order Q=100 SYM=SAP T=MKT CUR=EUR EX=IBIS       # European exchange
 make test                              # run unit tests
 make typecheck                         # strict mypy checking
-make lint                              # run ruff linter
+make lint                              # run ruff linter + format the Markdown files
 make logs                              # stream service logs (droplet)
 make logs S=bridge ENV=local           # stream local bridge logs
 ```
@@ -620,8 +621,10 @@ After resume, open the VNC URL to complete 2FA — the Gateway needs re-authenti
 ```bash
 make test        # run unit tests (pytest)
 make typecheck   # strict mypy checking
-make lint        # run ruff linter (FIX=1 to auto-fix)
+make lint        # run ruff linter (FIX=1 to auto-fix), and Prettier on the Markdown files
 ```
+
+`make lint` **formats** every Markdown file of the repo (`make markdown-format`, with Prettier's defaults, which is what an editor that formats on save applies) — it rewrites files, so run it before you commit. CI runs lint, typecheck and tests and then fails if any tracked file changed.
 
 ### E2E tests
 

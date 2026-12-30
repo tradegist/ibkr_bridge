@@ -16,7 +16,7 @@ Any change to `cli/core/deploy.py`, `cli/core/destroy.py`, or `cli/core/sync.py`
 Configuration is split into four env files to separate concerns:
 
 - **`.env`** — Server/runtime config that the bridge container reads: `TWS_USERID`, `TWS_PASSWORD`, `API_TOKEN`, `VNC_SERVER_PASSWORD`, `SITE_DOMAIN`, `VNC_DOMAIN`, `JAVA_HEAP_SIZE`, `TRADING_MODE`, plus `SHARED_NETWORK` when shared-mode (kept here so a manual `docker compose up` on the droplet finds it). **Pushed to the droplet** by `make sync` / `make deploy` via `scp`.
-- **`.env.droplet`** — CLI-only deployment config, **never pushed** to the droplet (excluded from rsync, never `scp`'d). Holds `DEPLOY_MODE`, `DO_API_TOKEN`, `DROPLET_IP`, `SSH_KEY`, `DROPLET_SIZE`, `DEFAULT_CLI_ENV`. Only read by `cli/` and the Makefile. `DEPLOY_MODE` *may* also be set in `.env` (CLI loads both into `os.environ`, see `cli/core/__init__.py::deploy_mode`), but the templated home is `.env.droplet`.
+- **`.env.droplet`** — CLI-only deployment config, **never pushed** to the droplet (excluded from rsync, never `scp`'d). Holds `DEPLOY_MODE`, `DO_API_TOKEN`, `DROPLET_IP`, `SSH_KEY`, `DROPLET_SIZE`, `DEFAULT_CLI_ENV`. Only read by `cli/` and the Makefile. `DEPLOY_MODE` _may_ also be set in `.env` (CLI loads both into `os.environ`, see `cli/core/__init__.py::deploy_mode`), but the templated home is `.env.droplet`.
 - **`.env.local`** — Everything the local stack reads: none of the other files reaches it. Never pushed. See "Local development" below.
 - **`.env.test`** — E2E test config (paper-account TWS credentials). Used only in `docker-compose.test.yml`.
 
@@ -84,12 +84,12 @@ Controlled by `DEPLOY_MODE` in `.env.droplet` (required, validated before any de
 - Override with `DROPLET_SIZE` in `.env.droplet` to use a specific slug regardless of heap.
 - `cli/__init__.py::_droplet_size()` implements the sizing logic. `cli/core/resume.py` uses `cfg.droplet_size()` which delegates to the same function.
 
-| Heap (MB) | Droplet | RAM |
-| --- | --- | --- |
-| ≤ 1024 | `s-1vcpu-2gb` | 2 GB |
-| ≤ 3072 | `s-2vcpu-4gb` | 4 GB |
-| ≤ 6144 | `s-4vcpu-8gb` | 8 GB |
-| > 6144 | `s-8vcpu-16gb` | 16 GB |
+| Heap (MB) | Droplet        | RAM   |
+| --------- | -------------- | ----- |
+| ≤ 1024    | `s-1vcpu-2gb`  | 2 GB  |
+| ≤ 3072    | `s-2vcpu-4gb`  | 4 GB  |
+| ≤ 6144    | `s-4vcpu-8gb`  | 8 GB  |
+| > 6144    | `s-8vcpu-16gb` | 16 GB |
 
 ## Post-Deploy Sanity Check
 
@@ -117,10 +117,11 @@ make resume    # Restore from snapshot
 make sanity-check-deployment  # Run the claude sanity check against the droplet
 make order Q=10 SYM=AAPL T=MKT  # Place an order
 make e2e       # Run E2E tests (starts/stops stack)
-make lint      # Run ruff linter (FIX=1 to auto-fix)
+make lint      # Run ruff linter (FIX=1 to auto-fix) + Prettier on the Markdown files (rewrites files)
 ```
 
 Direct CLI:
+
 ```bash
 python3 -m cli deploy
 python3 -m cli sync --local-files

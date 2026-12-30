@@ -18,7 +18,7 @@ For test conventions and the model-layout rule, see [services/CLAUDE.md](../CLAU
 - **Trading mode** is determined by `TRADING_MODE` env var (`paper` or `live`). Paper uses port 4004, live uses port 4003.
 - **Client ID is hardcoded to 1.** Only one `IBClient` instance connects to the Gateway at a time.
 - **Namespace delegation.** Orders and trades are separated into `OrdersNamespace` (`client/orders.py`) and `TradesNamespace` (`client/trades.py`), each receiving the `ib_async.IB` instance. Domain logic is isolated from connection management.
-- **Graceful shutdown on SIGTERM / SIGINT.** `main.py` installs the signal handlers *before* the connect loop (which can retry for minutes while IB Gateway waits for 2FA). On a signal it, in order:
+- **Graceful shutdown on SIGTERM / SIGINT.** `main.py` installs the signal handlers _before_ the connect loop (which can retry for minutes while IB Gateway waits for 2FA). On a signal it, in order:
   1. cancels the `run_ib` task (connect + watchdog);
   2. calls `IBClient.shutdown()`, which sets `_shutting_down` so `on_disconnect` doesn't schedule a reconnect, cancels the background tasks, and calls `ib.disconnect()`;
   3. runs `runner.cleanup()`, whose `on_shutdown` hook `close_ws_connections` closes every subscriber with close code 1001.
@@ -32,11 +32,11 @@ For test conventions and the model-layout rule, see [services/CLAUDE.md](../CLAU
 
 ## Cross-user fill reconciliation (MANDATORY safeguards)
 
-`ib_async` only emits `execDetailsEvent` for **live** fills (`isLive=True` gate in `wrapper.execDetails`) and only emits `commissionReportEvent` when the trade is in `permId2Trade` — neither is true for orders placed by a *different* IBKR user on the same account. To surface those fills, `_on_position` schedules `_reconcile_executions`, which calls `reqExecutionsAsync()` and **manually broadcasts** each returned `Fill` as `commissionReportEvent` with `source="reconciled"`.
+`ib_async` only emits `execDetailsEvent` for **live** fills (`isLive=True` gate in `wrapper.execDetails`) and only emits `commissionReportEvent` when the trade is in `permId2Trade` — neither is true for orders placed by a _different_ IBKR user on the same account. To surface those fills, `_on_position` schedules `_reconcile_executions`, which calls `reqExecutionsAsync()` and **manually broadcasts** each returned `Fill` as `commissionReportEvent` with `source="reconciled"`.
 
 - **Concurrent positionEvents are coalesced** — single in-flight task.
 - **Initial-sync gate** (`INITIAL_SYNC_GRACE_SECONDS=1.0`, armed by `connectedEvent`) suppresses reconciles during the post-connect position flood. The pending `_mark_synced` timer is tracked on `self._sync_timer` and **cancelled on every reconnect** so a rapid disconnect/reconnect inside the grace window doesn't let a stale timer open the gate during the next connection's position flood.
-- **`on_disconnect` closes the gate.** `ib_async`'s `connectAsync` requests positions (firing `positionEvent`) *before* it emits `connectedEvent`. A gate left open from the previous session would therefore let the reconnect's position flood schedule a reconcile mid-handshake. `on_disconnect` sets `_initial_sync_complete = False`, cancels the pending `_sync_timer`, and cancels any in-flight `_reconcile_task` (it cannot complete without a connection).
+- **`on_disconnect` closes the gate.** `ib_async`'s `connectAsync` requests positions (firing `positionEvent`) _before_ it emits `connectedEvent`. A gate left open from the previous session would therefore let the reconnect's position flood schedule a reconcile mid-handshake. `on_disconnect` sets `_initial_sync_complete = False`, cancels the pending `_sync_timer`, and cancels any in-flight `_reconcile_task` (it cannot complete without a connection).
 - **Pre-fetch settle delay** (`RECONCILE_SETTLE_SECONDS=1.0`) lets the matching commission report land on the same `Fill` before reading.
 - **Per-fill failure isolation.** `_reconcile_executions` wraps each `_broadcast_fill` call in its own try/except — a single malformed payload doesn't abort the rest of the batch. **An execId is added to `_broadcast_exec_ids` ONLY after a successful broadcast** so a fill that raised is eligible for retry on the next reconcile. Failures are surfaced via `log.exception` and counted in the per-reconcile INFO summary (`reconcile: N new fill(s) broadcast (M already seen, K failed)`).
 
@@ -44,7 +44,7 @@ For test conventions and the model-layout rule, see [services/CLAUDE.md](../CLAU
 
 `IBClient._broadcast_exec_ids: dict[str, datetime]` maps every broadcast `commissionReportEvent` execId to its fill timestamp.
 
-- **Both the live and reconcile paths gate on this map** — `_on_commission_report` checks the map first and drops duplicates (so a slow live commissionReport arriving *after* reconcile won the race doesn't double-emit).
+- **Both the live and reconcile paths gate on this map** — `_on_commission_report` checks the map first and drops duplicates (so a slow live commissionReport arriving _after_ reconcile won the race doesn't double-emit).
 - **`execDetailsEvent` deliberately does NOT populate the map** — only commissionReport gates reconcile. Handles the edge case where the live commissionReport callback never fires (e.g., `permId2Trade` gate fails for completed external orders): the reconcile path can still fill the gap with full commission data.
 - **The map is NOT cleared on reconnect** — a transient same-day reconnect must not re-emit fills as `source="reconciled"`. IB execIds are globally unique (the prefix encodes day/account/client), so stale entries from prior IB sessions cannot collide with new fills.
 - **`_prune_stale_exec_ids` runs at the start of every reconcile** and drops entries older than `DEDUPE_RETENTION` (2 days). The two-day window safely spans any IBKR session boundary, weekend, or holiday gap. Memory ceiling: ~`fills_per_day × 2` entries (~80 bytes each).

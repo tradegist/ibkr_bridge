@@ -35,26 +35,32 @@ These live in `services/bridge/bridge_models.py`. **They mirror the upstream `ib
 4. **Update the version in the docs**: the "Public model inventory" table of `docs/ARCHITECTURE.md`, the WebSocket section of `README.md`, and `services/bridge/CLAUDE.md` with its mirror `.github/instructions/bridge.instructions.md`. `git grep -n '2\.1\.0' -- '*.md'` finds them.
 
 5. **Run the full check pipeline:**
+
    ```bash
    make lint
    make typecheck
    make test
    ```
+
    The test suite includes WS event-shape tests that exercise the mirror models against real `ib_async` instances — failures here often mean the mirror is now stale.
 
 6. **Run `make types`** to regenerate the TypeScript + Python type packages.
 
 7. **Inspect the generated diff**:
+
    ```bash
    git diff types/typescript/http/ types/python/ibkr_bridge_types/
    ```
+
    Confirm the changes are intentional. Verify with `npm pack --dry-run` in `types/typescript/` that everything still packs.
 
 8. **Run E2E tests** if the bump touches anything related to execDetails, commissionReport, or position events:
+
    ```bash
    make e2e-up
    make e2e-run
    ```
+
    See `services/bridge/CLAUDE.md` for the reconcile invariants — those test paths exercise the `Ws*` shapes against real Gateway events.
 
 9. **Bump the version in `services/bridge/requirements.txt`** (or accept the Dependabot bump). All deps use exact pins (`==`).
