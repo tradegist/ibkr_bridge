@@ -288,7 +288,7 @@ Six containers in a single Docker network:
 ### Prerequisites
 
 - Python 3.11 or later
-- [Node.js](https://nodejs.org/) — `make deploy` runs the type checks first, and they use `npx`
+- [Node.js](https://nodejs.org/) — `make deploy` runs the type checks and the linter first, and both use `npx`
 - `rsync` and `curl`
 - [Terraform](https://developer.hashicorp.com/terraform/install) (standalone mode)
 - [Docker Compose v2](https://docs.docker.com/compose/install/) (the Go rewrite, `docker compose`), for the local and E2E stacks
@@ -497,7 +497,8 @@ All operations are available via `make`. Run `make help` to see the full list:
   make types       Regenerate TypeScript + Python types from Pydantic models
   make test        Run unit tests (pytest)
   make typecheck   Run mypy strict type checking
-  make lint        Run ruff linter (FIX=1 to auto-fix)
+  make lint        Run ruff linter (FIX=1 to auto-fix) + Prettier on the Markdown files
+  make markdown-format  Format the Markdown files (Prettier, rewrites files)
   make e2e         Run E2E tests (starts/stops stack automatically)
   make e2e-up      Start E2E test stack (ib-gateway + bridge)
   make e2e-run     Run E2E tests (stack must be up)
@@ -538,7 +539,7 @@ make order Q=1 SYM=AAPL T=LMT P=150 RTH=1            # Allow outside RTH
 make order Q=100 SYM=SAP T=MKT CUR=EUR EX=IBIS       # European exchange
 make test                              # run unit tests
 make typecheck                         # strict mypy checking
-make lint                              # run ruff linter
+make lint                              # run ruff linter + format the Markdown files
 make logs                              # stream service logs (droplet)
 make logs S=bridge ENV=local           # stream local bridge logs
 ```
@@ -584,7 +585,7 @@ make sync ENV=local    # explicit override
 make sync LOCAL_FILES=1
 ```
 
-This runs a pre-deploy pipeline (branch check → clean tree → typecheck → lint → unit tests → E2E tests → rsync → rebuild → [sanity check](#post-deploy-sanity-check)). The E2E tests need `.env.test`; skip them with `SKIP_E2E=1`. `make deploy` runs the same checks without the E2E tests.
+This runs a pre-deploy pipeline (branch check → clean tree → typecheck → lint → clean tree again, since lint formats files → unit tests → E2E tests → rsync → rebuild → [sanity check](#post-deploy-sanity-check)). The E2E tests need `.env.test`; skip them with `SKIP_E2E=1`. `make deploy` runs the same checks without the E2E tests.
 
 ## Post-Deploy Sanity Check
 
@@ -620,8 +621,10 @@ After resume, open the VNC URL to complete 2FA — the Gateway needs re-authenti
 ```bash
 make test        # run unit tests (pytest)
 make typecheck   # strict mypy checking
-make lint        # run ruff linter (FIX=1 to auto-fix)
+make lint        # run ruff linter (FIX=1 to auto-fix), and Prettier on the Markdown files
 ```
+
+`make lint` **formats** every Markdown file of the repo (`make markdown-format`, with the settings in `.prettierrc`, which an editor that formats on save applies too) — it rewrites files, so run it before you commit. CI runs lint, typecheck and tests and then fails if any tracked file changed.
 
 ### E2E tests
 

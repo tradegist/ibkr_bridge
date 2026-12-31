@@ -36,7 +36,7 @@ The `VNC_BASIC_AUTH_HASH` lines are for standalone mode, where the hash exists o
 
 Then the user reloads the browser tab (preferably in a fresh incognito window — see "Fresh-state test" below).
 
-If reload doesn't help: restart caddy hard (`docker restart "$CADDY"`, or look up the name as above and `docker restart <name>`). This *will* drop existing VNC sessions.
+If reload doesn't help: restart caddy hard (`docker restart "$CADDY"`, or look up the name as above and `docker restart <name>`). This _will_ drop existing VNC sessions.
 
 ## What to check before assuming this runbook applies
 
@@ -90,14 +90,14 @@ ssh root@<DROPLET_IP> '
 
 What to look for in each entry:
 
-| Field | Healthy | Failure mode |
-| --- | --- | --- |
-| `proto` | `HTTP/1.1` | h2 with no successful 101 below it |
-| `tls.proto` | `http/1.1` | `h2` (means Chrome tried Extended CONNECT — see Caddy issue #7309) |
-| `method` | `GET` | `CONNECT` (h2 Extended CONNECT) |
-| `status` | `101` | Anything else, especially missing entirely |
-| `duration` | seconds-to-hours (the WS session length) | < 1s with non-101 status, OR very long with non-101 |
-| `user_id` | `admin` | empty (basic_auth credentials weren't sent) |
+| Field       | Healthy                                  | Failure mode                                                       |
+| ----------- | ---------------------------------------- | ------------------------------------------------------------------ |
+| `proto`     | `HTTP/1.1`                               | h2 with no successful 101 below it                                 |
+| `tls.proto` | `http/1.1`                               | `h2` (means Chrome tried Extended CONNECT — see Caddy issue #7309) |
+| `method`    | `GET`                                    | `CONNECT` (h2 Extended CONNECT)                                    |
+| `status`    | `101`                                    | Anything else, especially missing entirely                         |
+| `duration`  | seconds-to-hours (the WS session length) | < 1s with non-101 status, OR very long with non-101                |
+| `user_id`   | `admin`                                  | empty (basic_auth credentials weren't sent)                        |
 
 **Most informative signal:** if you can reproduce the failure but **no `/websockify` log entry appears**, the request never reached Caddy — likely a stuck TLS handshake on the WebSocket-only TCP socket the browser opens. This was the failure mode on 2026-04-27.
 
@@ -121,7 +121,7 @@ If incognito works but a normal window doesn't, the user's browser/network stack
 
 ## What's still uncertain
 
-We don't have logs from a failing instance (diagnostic logging was only added *after* the failure cleared, and has since been removed). Leading hypothesis: a stuck TLS handshake on the WebSocket-specific TCP socket Caddy serves on, possibly cleared by `caddy reload` resetting listeners. Confirming this requires either:
+We don't have logs from a failing instance (diagnostic logging was only added _after_ the failure cleared, and has since been removed). Leading hypothesis: a stuck TLS handshake on the WebSocket-specific TCP socket Caddy serves on, possibly cleared by `caddy reload` resetting listeners. Confirming this requires either:
 
 - Catching the issue with diagnostic logging on (next failure → check whether `/websockify` is logged at all)
 - Packet capture during the failure (`tcpdump -i any port 443 -w /tmp/vnc.pcap` on the droplet)

@@ -33,6 +33,7 @@ make types
 ```
 
 This regenerates:
+
 - `types/typescript/http/types.d.ts` (via `schema_gen.py` → `json-schema-to-typescript`)
 - `types/typescript/http/index.d.ts` (auto barrel via `gen_ts_barrels.py`)
 - `types/python/ibkr_bridge_types/models.py` (via `gen_python_types.py`)

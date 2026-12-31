@@ -6,8 +6,8 @@ For the rule "to export a new model to TypeScript, add it to `schema_gen.py:SCHE
 
 ## Sources → generated files
 
-| Source Pydantic | TypeScript output | Python output |
-|---|---|---|
+| Source Pydantic                    | TypeScript output                  | Python output                              |
+| ---------------------------------- | ---------------------------------- | ------------------------------------------ |
 | `services/bridge/bridge_models.py` | `types/typescript/http/types.d.ts` | `types/python/ibkr_bridge_types/models.py` |
 
 Run `make types` after any model change. Today only `bridge_models.py` is registered in `SCHEMA_MODELS`. When `services/shared/` gains real models, register them under a new `"shared"` key.

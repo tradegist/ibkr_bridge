@@ -15,7 +15,7 @@ This project (`ibkr_bridge`) and its sibling `relayport` share the same CLI depl
 - **No unused imports.** After any edit, verify every `import` is used. Remove what isn't.
 - **No `__all__`.** All imports are explicit (`from module import X`); star-imports are never used. `make lint` has a hard fail that greps for `__all__`.
 - **No `assert` for runtime guards.** `assert` is stripped under `python -O`. Use `if … raise RuntimeError(...)` (or `die()`) for invariants that must hold at runtime.
-- **Run `make lint` after every code change.** Ruff enforces unused imports, import ordering, unused variables, bugbear pitfalls, modern idioms. `make lint FIX=1` auto-fixes safe issues.
+- **Run `make lint` after every code change.** Ruff enforces unused imports, import ordering, unused variables, bugbear pitfalls, modern idioms. `make lint FIX=1` auto-fixes safe issues. It also formats **every Markdown file** of the repo with Prettier (`make markdown-format`) — it rewrites those files — and CI fails if lint or tests leave any `git diff`. So run it after editing a `.md` file too: a table you aligned by hand, or did not align, is rewritten.
 - **Centralise env var reads into typed getter functions.** Each env var is read in exactly one place — a getter in the module that owns it. Getters apply `.strip()` and type conversion. Never call `os.environ.get()` inline outside a getter.
 - **Getters must validate and fail fast.** Every getter must validate and `raise SystemExit("<descriptive message>")` on bad input. Wrap `int()`/`float()` in `try/except ValueError`. Check emptiness on required strings. Callers should never have to validate.
 - **Prefer pure functions over side-effect functions.** Compute and return values; let the caller decide. If unavoidable, add an inline comment at every call site: `# Mutates X to enable Y`.
@@ -89,15 +89,15 @@ This project (`ibkr_bridge`) and its sibling `relayport` share the same CLI depl
 
 ## Docker Image Version Bumps
 
-| Image | Risk | When to merge |
-| --- | --- | --- |
+| Image                       | Risk         | When to merge                                                                                                                                                                                          |
+| --------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ghcr.io/gnzsnz/ib-gateway` | **CRITICAL** | Excluded from Dependabot — bump manually, tag + digest, `ibgateway-stable@X` releases only. Manual review + E2E required. Check upstream changelog against autorestart file, IBC version, port config. |
-| `python:3.11-slim` | **Medium** | Patch within 3.11 safe. Never minor bump without `make test`, `make typecheck`, `make e2e`. |
-| `caddy:2-alpine` | **Medium** | Minor/patch within 2.x generally safe — scan changelog for directive changes. |
-| `theasp/novnc` | **Medium** | SHA digest bumps generally safe. Verify RFB banner health check still passes. |
-| `docker:XX-cli` | **Medium** | `monitor-gateway.sh` uses `{{.Actor.ID}}` (Docker 29+). Patch/minor safe; major needs Docker events API check. |
-| `alpine:3.XX` | **Low** | Minor/patch safe. Major requires verifying `apk add` packages resolve. |
-| `willfarrell/autoheal` | **Low** | SHA digest bumps safe to auto-merge. |
+| `python:3.11-slim`          | **Medium**   | Patch within 3.11 safe. Never minor bump without `make test`, `make typecheck`, `make e2e`.                                                                                                            |
+| `caddy:2-alpine`            | **Medium**   | Minor/patch within 2.x generally safe — scan changelog for directive changes.                                                                                                                          |
+| `theasp/novnc`              | **Medium**   | SHA digest bumps generally safe. Verify RFB banner health check still passes.                                                                                                                          |
+| `docker:XX-cli`             | **Medium**   | `monitor-gateway.sh` uses `{{.Actor.ID}}` (Docker 29+). Patch/minor safe; major needs Docker events API check.                                                                                         |
+| `alpine:3.XX`               | **Low**      | Minor/patch safe. Major requires verifying `apk add` packages resolve.                                                                                                                                 |
+| `willfarrell/autoheal`      | **Low**      | SHA digest bumps safe to auto-merge.                                                                                                                                                                   |
 
 **Rule:** **Low** merges without manual testing. **Medium** requires changelog review. **CRITICAL** requires manual E2E.
 

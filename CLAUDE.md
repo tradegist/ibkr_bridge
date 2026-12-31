@@ -6,17 +6,18 @@ This file holds **cross-cutting rules** that apply everywhere. Per-directory rul
 
 ## Where to find more guidance
 
-| When you are working in… | Read… |
-|---|---|
-| `cli/` | [cli/CLAUDE.md](cli/CLAUDE.md) — deploy modes, env files, rsync invariant, Makefile rules |
-| `services/` (anywhere) | [services/CLAUDE.md](services/CLAUDE.md) — test conventions, model layout, E2E |
-| `services/bridge/` | [services/bridge/CLAUDE.md](services/bridge/CLAUDE.md) — IB Gateway connection, auth, WS streaming, reconcile |
-| `services/shared/` | [services/shared/CLAUDE.md](services/shared/CLAUDE.md) — reserved-but-empty shared namespace |
-| `infra/` | [infra/CLAUDE.md](infra/CLAUDE.md) — Caddy snippets, `route_prefixes` |
+| When you are working in…    | Read…                                                                                                             |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `cli/`                      | [cli/CLAUDE.md](cli/CLAUDE.md) — deploy modes, env files, rsync invariant, Makefile rules                         |
+| `services/` (anywhere)      | [services/CLAUDE.md](services/CLAUDE.md) — test conventions, model layout, E2E                                    |
+| `services/bridge/`          | [services/bridge/CLAUDE.md](services/bridge/CLAUDE.md) — IB Gateway connection, auth, WS streaming, reconcile     |
+| `services/shared/`          | [services/shared/CLAUDE.md](services/shared/CLAUDE.md) — reserved-but-empty shared namespace                      |
+| `infra/`                    | [infra/CLAUDE.md](infra/CLAUDE.md) — Caddy snippets, `route_prefixes`                                             |
 | `infra/gateway-controller/` | [infra/gateway-controller/CLAUDE.md](infra/gateway-controller/CLAUDE.md) — controller endpoints + monitor-gateway |
-| `types/` | [types/CLAUDE.md](types/CLAUDE.md) — TS + Python types regeneration |
+| `types/`                    | [types/CLAUDE.md](types/CLAUDE.md) — TS + Python types regeneration                                               |
 
 **Playbooks** (rare procedures) live as skills in [.claude/skills/](.claude/skills/):
+
 - `export-new-model-to-types` — register a name in `schema_gen.py:SCHEMA_MODELS` and regenerate
 - `bump-ib-async-version` — keep `bridge_models.py` WS shapes in sync with `ib_async`
 - `handle-cr-comments` — fix a round of code-review comments, with a self-audit before pushing
@@ -32,7 +33,7 @@ This project (`ibkr_bridge`) and its sibling project `relayport` share the same 
 - **No unused imports.** After any edit, verify every `import` is used. Remove what isn't.
 - **No `__all__`.** All imports are explicit (`from module import X`); star-imports are never used. `make lint` has a hard fail that greps for `__all__` and aborts.
 - **No `assert` for runtime guards.** `assert` is stripped under `python -O`. Use `if … raise RuntimeError(...)` (or `die()`) for invariants that must hold at runtime.
-- **Run `make lint` after every code change.** Ruff enforces unused imports, import ordering, unused variables, bugbear pitfalls, modern idioms. `make lint FIX=1` auto-fixes safe issues.
+- **Run `make lint` after every code change.** Ruff enforces unused imports, import ordering, unused variables, bugbear pitfalls, modern idioms. `make lint FIX=1` auto-fixes safe issues. It also formats **every Markdown file** of the repo with Prettier (`make markdown-format`) — it rewrites those files — and CI fails if lint or tests leave any `git diff`. So run it after editing a `.md` file too: a table you aligned by hand, or did not align, is rewritten.
 - **Centralise env var reads into typed getter functions.** Each env var is read in exactly one place — a getter in the module that owns it (e.g. `get_ib_host()` in `client/__init__.py`). Getters apply `.strip()` and type conversion. Never call `os.environ.get()` inline outside a getter.
 - **Getters must validate and fail fast.** Every getter must validate and `raise SystemExit("<descriptive message>")` on bad input. Wrap `int()`/`float()` in `try/except ValueError`. Check emptiness on required strings. Callers should never have to validate a getter's return value.
 - **Prefer pure functions over side-effect functions.** Compute and return values; let the caller decide. If a side-effect function is truly unavoidable, add an inline comment at every call site explaining what is mutated and why.
@@ -98,7 +99,7 @@ This project (`ibkr_bridge`) and its sibling project `relayport` share the same 
 - **Assume concurrency by default.** The bridge is async (aiohttp). Any handler can be interrupted at an `await`. Before merging any code touching shared state, ask: "Can two callers interleave here? What breaks?"
 - **The `IBClient` is shared across all handlers.** The `ib` connection object is stored on the `IBClient` singleton, shared via `aiohttp.web.AppKey` across all concurrent requests. Do not store request-specific state on the client.
 - **Financial operations require extra scrutiny.** Order placement, account mutation — review for races, double-execution, partial failure, idempotency.
-- **Use `asyncio.get_running_loop()`, never `asyncio.get_event_loop()`.** `get_event_loop()` is deprecated since 3.10 and the behaviour will change to an error. Every call site that needs a loop runs *inside* one (sync `ib_async` callbacks dispatched on the running loop, async `IsolatedAsyncioTestCase` methods), so `get_running_loop()` always works. Tests patching `loop.call_later` must use `get_running_loop()` and be `async def` methods on `IsolatedAsyncioTestCase` — `get_event_loop()` in a sync test silently creates a fresh loop nobody runs, masking real bugs.
+- **Use `asyncio.get_running_loop()`, never `asyncio.get_event_loop()`.** `get_event_loop()` is deprecated since 3.10 and the behaviour will change to an error. Every call site that needs a loop runs _inside_ one (sync `ib_async` callbacks dispatched on the running loop, async `IsolatedAsyncioTestCase` methods), so `get_running_loop()` always works. Tests patching `loop.call_later` must use `get_running_loop()` and be `async def` methods on `IsolatedAsyncioTestCase` — `get_event_loop()` in a sync test silently creates a fresh loop nobody runs, masking real bugs.
 - **Schedule background tasks via `asyncio.get_running_loop().create_task(coro)`, not `asyncio.ensure_future(coro)`.** `ensure_future` falls back to `get_event_loop()` and may attach to a stale loop. Retain the returned `Task` in a tracking set (`self._background_tasks`) with `task.add_done_callback(set.discard)` to prevent GC mid-run.
 - **Reconnection is asynchronous.** `on_disconnect()` schedules `_reconnect()` via `get_running_loop().create_task(...)` — handlers must check `client.is_connected` before performing operations and return 503 if disconnected.
 
@@ -112,15 +113,15 @@ This project (`ibkr_bridge`) and its sibling project `relayport` share the same 
 
 Each image has a different risk profile for Dependabot bumps:
 
-| Image | Risk | When to merge |
-| --- | --- | --- |
+| Image                       | Risk         | When to merge                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ghcr.io/gnzsnz/ib-gateway` | **CRITICAL** | Excluded from Dependabot — bump manually. Pin tag + digest, and only to `ibgateway-stable@X` releases (version tags carry no channel; `latest`-channel builds share the same tag format). Manual review + E2E required. Changes can affect TWS API behaviour, IBC restart logic, 2FA handling, and the VNC RFB-banner health check. Check the upstream changelog against the autorestart file, IBC version, and port config before merging. |
-| `python:3.11-slim` | **Medium** | Patch bumps within 3.11 are safe. Never bump to a different minor without running `make test`, `make typecheck`, `make e2e`. |
-| `caddy:2-alpine` | **Medium** | Minor/patch within 2.x is generally safe — stable config format. Scan changelog for directive changes. |
-| `theasp/novnc` | **Medium** | SHA digest bumps generally safe. Verify the RFB banner health check still passes. |
-| `docker:XX-cli` | **Medium** | `monitor-gateway.sh` uses `{{.Actor.ID}}` (Docker 29+). Patch/minor within the same major are safe; major bumps need a Docker events API compatibility check. |
-| `alpine:3.XX` | **Low** | Minor/patch safe. Major bumps require verifying all `apk add` packages still resolve. |
-| `willfarrell/autoheal` | **Low** | SHA digest bumps safe to auto-merge — low-blast-radius watchdog. |
+| `python:3.11-slim`          | **Medium**   | Patch bumps within 3.11 are safe. Never bump to a different minor without running `make test`, `make typecheck`, `make e2e`.                                                                                                                                                                                                                                                                                                                |
+| `caddy:2-alpine`            | **Medium**   | Minor/patch within 2.x is generally safe — stable config format. Scan changelog for directive changes.                                                                                                                                                                                                                                                                                                                                      |
+| `theasp/novnc`              | **Medium**   | SHA digest bumps generally safe. Verify the RFB banner health check still passes.                                                                                                                                                                                                                                                                                                                                                           |
+| `docker:XX-cli`             | **Medium**   | `monitor-gateway.sh` uses `{{.Actor.ID}}` (Docker 29+). Patch/minor within the same major are safe; major bumps need a Docker events API compatibility check.                                                                                                                                                                                                                                                                               |
+| `alpine:3.XX`               | **Low**      | Minor/patch safe. Major bumps require verifying all `apk add` packages still resolve.                                                                                                                                                                                                                                                                                                                                                       |
+| `willfarrell/autoheal`      | **Low**      | SHA digest bumps safe to auto-merge — low-blast-radius watchdog.                                                                                                                                                                                                                                                                                                                                                                            |
 
 **Rule:** **Low** can be merged without manual testing. **Medium** requires a changelog review. **CRITICAL** requires manual E2E testing.
 
