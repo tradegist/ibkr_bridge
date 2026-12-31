@@ -7,6 +7,7 @@ PYTHON ?= .venv/bin/python3
 # Bumping these is an explicit, reviewable change.
 JSON2TS_VERSION = 15.0.4
 TYPESCRIPT_VERSION = 5.6.3
+# The version relayport uses: bump it in both repos together.
 PRETTIER_VERSION = 3.10.3
 JSON2TS = npx --yes -p json-schema-to-typescript@$(JSON2TS_VERSION) json2ts
 TSC = npx --yes -p typescript@$(TYPESCRIPT_VERSION) tsc
@@ -87,11 +88,13 @@ lint: markdown-format ## Run ruff linter (use FIX=1 to auto-fix) + format the Ma
 	$(PYTHON) -m ruff check services/bridge/ services/shared/ cli/ schema_gen.py gen_python_types.py gen_ts_barrels.py types/python/ibkr_bridge_types/ $(if $(FIX),--fix)
 	@if grep -rn '__all__' services/ types/ cli/ --include='*.py'; then echo "ERROR: __all__ is banned — use explicit re-exports"; exit 1; fi
 
-# Every Markdown file that git tracks or would track. With Prettier's defaults:
-# what an editor that formats on save applies.
+# Every Markdown file that git tracks or would track. With the settings of
+# .prettierrc, which an editor that formats on save applies too. git still lists
+# a tracked file that was deleted or renamed without staging it: Prettier must
+# skip it, not fail.
 markdown-format: ## Format the Markdown files (Prettier, rewrites files)
 	@git ls-files -z --cached --others --exclude-standard -- '*.md' \
-		| xargs -0 $(PRETTIER) --write --log-level warn
+		| xargs -0 $(PRETTIER) --write --log-level warn --no-error-on-unmatched-pattern
 
 e2e-up: ## Start E2E test stack (ib-gateway + bridge, paper account)
 	@test -f $(E2E_ENV) || { echo "ERROR: $(E2E_ENV) not found — copy env_examples/env.test to .env.test and fill in credentials"; exit 1; }

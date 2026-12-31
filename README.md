@@ -288,7 +288,7 @@ Six containers in a single Docker network:
 ### Prerequisites
 
 - Python 3.11 or later
-- [Node.js](https://nodejs.org/) — `make deploy` runs the type checks first, and they use `npx`
+- [Node.js](https://nodejs.org/) — `make deploy` runs the type checks and the linter first, and both use `npx`
 - `rsync` and `curl`
 - [Terraform](https://developer.hashicorp.com/terraform/install) (standalone mode)
 - [Docker Compose v2](https://docs.docker.com/compose/install/) (the Go rewrite, `docker compose`), for the local and E2E stacks
@@ -585,7 +585,7 @@ make sync ENV=local    # explicit override
 make sync LOCAL_FILES=1
 ```
 
-This runs a pre-deploy pipeline (branch check → clean tree → typecheck → lint → unit tests → E2E tests → rsync → rebuild → [sanity check](#post-deploy-sanity-check)). The E2E tests need `.env.test`; skip them with `SKIP_E2E=1`. `make deploy` runs the same checks without the E2E tests.
+This runs a pre-deploy pipeline (branch check → clean tree → typecheck → lint → clean tree again, since lint formats files → unit tests → E2E tests → rsync → rebuild → [sanity check](#post-deploy-sanity-check)). The E2E tests need `.env.test`; skip them with `SKIP_E2E=1`. `make deploy` runs the same checks without the E2E tests.
 
 ## Post-Deploy Sanity Check
 
@@ -624,7 +624,7 @@ make typecheck   # strict mypy checking
 make lint        # run ruff linter (FIX=1 to auto-fix), and Prettier on the Markdown files
 ```
 
-`make lint` **formats** every Markdown file of the repo (`make markdown-format`, with Prettier's defaults, which is what an editor that formats on save applies) — it rewrites files, so run it before you commit. CI runs lint, typecheck and tests and then fails if any tracked file changed.
+`make lint` **formats** every Markdown file of the repo (`make markdown-format`, with the settings in `.prettierrc`, which an editor that formats on save applies too) — it rewrites files, so run it before you commit. CI runs lint, typecheck and tests and then fails if any tracked file changed.
 
 ### E2E tests
 

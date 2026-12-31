@@ -132,7 +132,7 @@ python3 -m cli order -5 TSLA LMT 250.00
 ## Deployment Model (MANDATORY)
 
 - **`make sync LOCAL_FILES=1` uses rsync** to transfer files from the local working tree to `/opt/ibkr-bridge/` on the droplet. Does NOT use git on the droplet — no clone, no deploy keys, no GitHub access needed from the server.
-- **Guards:** Must be on `main` branch with a clean working tree. Ensures rsync deploys a known committed state.
+- **Guards:** Must be on `main` branch with a clean working tree. Ensures rsync deploys a known committed state. `_run_checks` looks at the tree again after `make lint`, which formats files: if any changed, the deploy stops and names them, to be committed first.
 - **`--delete` flag:** rsync removes files on the droplet that no longer exist locally. Correct for renames/deletions, dangerous for server-generated files.
 - **Invariant: the project directory (`/opt/ibkr-bridge/`) contains only source files.** No service or container may write into the project directory. All runtime-generated data (databases, caches, certificates) MUST use Docker named volumes (e.g. `caddy-data:/data`). Docker volumes live under `/var/lib/docker/volumes/`, safe from rsync `--delete`.
 - **When adding new runtime data**, create a Docker named volume in `docker-compose.yml` and mount it. Never write to a path inside `/opt/ibkr-bridge/`.
