@@ -17,14 +17,15 @@ def get_api_token() -> str:
 
 
 def _encode_header(value: str) -> bytes:
-    """Return the bytes of a header's value, as they were sent.
+    """Return a header's value as bytes, whatever it holds. Never raises.
 
     ``hmac.compare_digest`` raises for text with a character outside ASCII,
-    which a header can hold, so tokens are compared as bytes. aiohttp decodes
-    a header with ``surrogateescape``: a byte that is not UTF-8 becomes a
-    character that a plain ``encode()`` refuses.
+    which a header can hold, so tokens are compared as bytes. aiohttp turns a
+    byte that is not UTF-8 into a character that a plain ``encode()`` refuses:
+    ``surrogatepass`` encodes any text. Two different texts never give the
+    same bytes.
     """
-    return value.encode("utf-8", "surrogateescape")
+    return value.encode("utf-8", "surrogatepass")
 
 
 @web.middleware

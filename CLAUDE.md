@@ -53,7 +53,7 @@ This project (`ibkr_bridge`) and its sibling project `relayport` share the same 
 - **`.env`, `.env.droplet`, `.env.local`, `.env.test`, `*.tfvars` are gitignored.** Never commit them. Use `env_examples/` templates with placeholder values.
 - **Terraform state is gitignored** — `terraform.tfstate` contains SSH keys and IPs.
 - **Auth middleware must reject empty `API_TOKEN`.** `hmac.compare_digest("", "")` returns `True`, so an empty `API_TOKEN` silently disables auth. The middleware checks `if not api_token: return HTTP 500` **before** `compare_digest`. `API_TOKEN` is in `required_env` for standalone deploy, where the CLI blocks deployment if missing; sync/shared deploy rely on correct `.env` contents rather than explicit `required_env` validation.
-- **Compare tokens as bytes, encoded with `surrogateescape`.** `hmac.compare_digest` raises for text with a character outside ASCII, which a header can hold, and a plain `.encode()` raises for a byte that is not UTF-8 (aiohttp decodes headers with `surrogateescape`). Either one turns a wrong token into a 500 with a traceback. See `_encode_header` in `bridge_routes/middlewares.py`.
+- **Compare tokens as bytes, made with `encode("utf-8", "surrogatepass")`.** `hmac.compare_digest` raises for text with a character outside ASCII, which a header can hold, and a plain `.encode()` raises for a header with a byte that is not UTF-8, which aiohttp turns into a character that it refuses. Either one turns a wrong token into a 500 with a traceback. See `_encode_header` in `bridge_routes/middlewares.py`.
 
 ## Type Safety (MANDATORY)
 
