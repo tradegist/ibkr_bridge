@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import itertools
 import os
 import subprocess
 import unittest.mock
@@ -22,12 +23,15 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
         self.record_remote_steps("cli.core.deploy")
         self.uploaded: dict[str, str] = {}
         self.download_fails = False
+        self.deployed_subdir = "domains"
+        self.deployed_snippet = "{$APP_DOMAIN} {\n  # deployed\n}\n"
         # What is checked out on this machine: not what the droplet runs.
-        self._write_snippet(self.project_dir / "infra" / "caddy", "{$APP_DOMAIN} {\n  # local\n}\n")
+        self._write_snippet(self.project_dir / "infra" / "caddy" / "domains",
+                            "{$APP_DOMAIN} {\n  # local\n}\n")
 
-    def _write_snippet(self, caddy_dir: Path, content: str) -> None:
-        (caddy_dir / "domains").mkdir(parents=True)
-        (caddy_dir / "domains" / "app.caddy").write_text(content)
+    def _write_snippet(self, snippet_dir: Path, content: str) -> None:
+        snippet_dir.mkdir(parents=True, exist_ok=True)
+        (snippet_dir / "app.caddy").write_text(content)
 
     def _fake_download(self, cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         """Stand in for the ``scp`` that reads the droplet's copy of ``infra/caddy``."""
@@ -36,7 +40,7 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
         ])
         if self.download_fails:
             raise subprocess.CalledProcessError(1, cmd)
-        self._write_snippet(Path(cmd[-1]) / "caddy", "{$APP_DOMAIN} {\n  # deployed\n}\n")
+        self._write_snippet(Path(cmd[-1]) / "caddy" / self.deployed_subdir, self.deployed_snippet)
         return subprocess.CompletedProcess(cmd, 0)
 
     def _sync(self, *services: str) -> None:
@@ -85,6 +89,55 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
             self._sync("caddy")
         self.assertIn("Could not read the Caddy files of the last deploy", stderr.getvalue())
         self.assertFalse([step for step in self.steps if "caddy reload" in step])
+
+    def test_droplet_snippet_cannot_read_a_variable_that_no_local_snippet_reads(self) -> None:
+        """Whoever can write on the droplet would receive any local secret."""
+        os.environ["DO_API_TOKEN"] = "made-up-token"
+        placeholders = ("{$DO_API_TOKEN}", "{$DO_API_TOKEN:none}", "{$DO_API_TOKEN:-none}")
+        for subdir, placeholder in itertools.product(("sites", "domains"), placeholders):
+            with self.subTest(subdir=subdir, placeholder=placeholder):
+                self.steps.clear()
+                self.deployed_subdir = subdir
+                self.deployed_snippet = f"{{$APP_DOMAIN}} {{\n  # {placeholder}\n}}\n"
+                with contextlib.redirect_stderr(io.StringIO()) as stderr, \
+                     self.assertRaises(SystemExit):
+                    self._sync("caddy")
+                self.assertIn("read DO_API_TOKEN, which no local snippet reads", stderr.getvalue())
+                # Before the other remedy, which would send files older than the droplet's.
+                self.assertIn("update them (`git pull`)", stderr.getvalue())
+                self.assertIn("make sync LOCAL_FILES=1 S=caddy", stderr.getvalue())
+                self.assertNotIn("made-up-token", stderr.getvalue())
+                self.assertEqual(self.uploaded, {})
+                self.assertFalse([step for step in self.steps if "caddy reload" in step])
+
+    def _sync_warnings(self) -> str:
+        """Sync Caddy with a local snippet that reads an allow-list; return stderr."""
+        self._write_snippet(
+            self.project_dir / "infra" / "caddy" / "domains",
+            "{$APP_DOMAIN} {\n  allow {$APP_ALLOWED_IPS:everyone}\n}\n",
+        )
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self._sync("caddy")
+        return stderr.getvalue()
+
+    def test_variable_that_the_deployed_snippet_does_not_read_gets_a_warning(self) -> None:
+        """The command would report success while every address still gets in."""
+        os.environ["APP_ALLOWED_IPS"] = "203.0.113.7"
+        warnings = self._sync_warnings()
+        self.assertIn("WARNING: not applied: APP_ALLOWED_IPS.", warnings)
+        self.assertIn("make sync LOCAL_FILES=1 S=caddy", warnings)
+        self.assertNotIn("203.0.113.7", warnings)
+        # The values that the deployed snippet does read are applied all the same.
+        self.assertEqual(self.uploaded, {_SNIPPET: "app.example.com {\n  # deployed\n}\n"})
+
+    def test_no_warning_when_every_value_is_applied(self) -> None:
+        with self.subTest("not set"):
+            self.assertEqual(self._sync_warnings(), "")
+        with self.subTest("read by the deployed snippet, with another default"):
+            os.environ["APP_ALLOWED_IPS"] = "203.0.113.7"
+            self.deployed_snippet = "{$APP_DOMAIN} {\n  allow {$APP_ALLOWED_IPS}\n}\n"
+            self.assertEqual(self._sync_warnings(), "")
+            self.assertIn("allow 203.0.113.7", self.uploaded[_SNIPPET])
 
     def test_deploy_sends_the_local_snippets(self) -> None:
         self.run_shared_deploy()
