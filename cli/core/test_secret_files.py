@@ -260,6 +260,29 @@ class TestCommandsPushSecretFiles(StartServicesTestCase):
         self.assertFalse([step for step in self.steps if "mv -f" in step or "up -d" in step])
 
 
+class TestEnvFileIsPrivateOnTheDroplet(StartServicesTestCase):
+    """It holds every password, and ``scp`` gives a new file the mode of the local one."""
+
+    def test_every_command_makes_it_private_before_it_sends_the_passwords(self) -> None:
+        commands: dict[str, Callable[[], None]] = {
+            "sync": lambda: self.run_sync(services=[]),
+            "shared deploy": self.run_shared_deploy,
+            "standalone deploy": self.run_standalone_deploy,
+            "resume": self.run_resume,
+        }
+        for name, run in commands.items():
+            with self.subTest(name):
+                self.steps.clear()
+                run()
+                copy = self.step_index("scp /opt/test-project/.env")
+                self.assertIn("&& chmod 600 /opt/test-project/.env", self.steps[copy - 1])
+                self.assertLess(copy, self.step_index("up -d"))
+
+    def test_resume_accepts_the_new_host_key_of_the_droplet(self) -> None:
+        self.run_resume()
+        self.assertEqual([step for step in self.strict_steps if ".env" in step], [])
+
+
 class TestRsyncLeavesTheSecretDirAlone(SecretFilesTestCase):
     def test_secret_dir_is_excluded(self) -> None:
         with unittest.mock.patch("cli.core.sync.subprocess.run") as run, \

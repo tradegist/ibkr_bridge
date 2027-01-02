@@ -20,6 +20,7 @@ from cli.core import (
 from cli.core.secret_files import (
     check_droplet_secret_files,
     find_secret_files,
+    push_env_file,
     push_secret_files,
 )
 
@@ -107,10 +108,9 @@ def run(args: argparse.Namespace) -> None:
 
         # 4. Sync .env and restart
         print("Syncing .env and restarting containers...")
-        env_file = cfg.project_dir / ".env"
         for _ in range(10):
             try:
-                scp_file(env_file, f"{cfg.remote_dir}/.env", reserved_ip, strict_host_check=False)
+                push_env_file(reserved_ip, strict_host_check=False)
                 break
             except subprocess.CalledProcessError:
                 time.sleep(5)

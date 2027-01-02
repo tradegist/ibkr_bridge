@@ -11,6 +11,8 @@ starts services on the droplet then does the same three things, in this order:
 3. ``push_secret_files()``: send them, before the services start.
 
 All three do nothing in a project, or a configuration, without secret files.
+
+``push_env_file()`` sends ``.env``, which every project has.
 """
 
 import shlex
@@ -43,6 +45,21 @@ def check_droplet_secret_files(droplet_ip: str, *, strict_host_check: bool = Tru
     except subprocess.CalledProcessError as exc:
         die(f"Could not read which secret files the droplet has (ssh exited with status "
             f"{exc.returncode}). Nothing was replaced")
+
+
+def push_env_file(droplet_ip: str, *, strict_host_check: bool = True) -> None:
+    """Send ``.env`` to a file that only root can read: it holds every password.
+
+    The file is made private before the copy, so its content never is readable
+    by others: ``scp`` keeps the mode of a file that exists, and gives a new one
+    the mode of the local file.
+    """
+    remote_path = f"{config().remote_dir}/.env"
+    quoted_path = shlex.quote(remote_path)
+    ssh_cmd(droplet_ip, f"umask 077 && touch {quoted_path} && chmod 600 {quoted_path}",
+            strict_host_check=strict_host_check)
+    scp_file(config().project_dir / ".env", remote_path, droplet_ip,
+             strict_host_check=strict_host_check)
 
 
 def push_secret_files(droplet_ip: str, *, strict_host_check: bool = True) -> None:

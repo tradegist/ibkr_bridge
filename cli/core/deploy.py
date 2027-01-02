@@ -28,6 +28,7 @@ from cli.core.sanity_check import post_deploy_sanity_check
 from cli.core.secret_files import (
     check_droplet_secret_files,
     find_secret_files,
+    push_env_file,
     push_secret_files,
 )
 from cli.core.sync import _run_checks, _sync_local_files
@@ -95,7 +96,7 @@ def _deploy_standalone(skip_post_check):
 
     # Push .env with secrets
     print("Pushing .env to droplet...")
-    scp_file(cfg.project_dir / ".env", f"{cfg.remote_dir}/.env", droplet_ip)
+    push_env_file(droplet_ip)
 
     push_secret_files(droplet_ip)
 
@@ -285,7 +286,7 @@ def _deploy_shared(skip_post_check):
     _sync_local_files(droplet_ip)
 
     print("Pushing .env to droplet...")
-    scp_file(cfg.project_dir / ".env", f"{cfg.remote_dir}/.env", droplet_ip)
+    push_env_file(droplet_ip)
 
     push_secret_files(droplet_ip)
 
