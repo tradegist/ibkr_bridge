@@ -412,6 +412,7 @@ Configuration is split into two files to separate container config from CLI-only
 | `AUTO_RESTART_TIME`     | No          | `11:30 PM`              | Daily IB Gateway restart time (`HH:MM AM/PM`, in `TIME_ZONE`). Daily restarts reuse the session (no 2FA), but the first restart after Sunday 01:00 ET each week needs a full login with a 2FA approval — pick a time you can approve it on Sunday, outside your trading hours. Changing it recreates the `ib-gateway` container (2FA on deploy).                                       |
 | `VNC_BASIC_AUTH_USER`   | No          | `admin`                 | Username for VNC domain basic auth                                                                                                                                                                                                                                                                                                                                                     |
 | `VNC_BASIC_AUTH_HASH`   | No          | auto-computed           | Bcrypt hash for VNC basic auth. Read in shared mode only, where it is derived from `VNC_SERVER_PASSWORD` at deploy time via `htpasswd`. Set it yourself only where `htpasswd` is not available (see [VNC basic auth hash](#vnc-basic-auth-hash)).                                                                                                                                      |
+| `VNC_ALLOWED_IPS`       | No          | everyone                | IP addresses and CIDR ranges that may reach the VNC domain, separated by spaces (e.g. `203.0.113.7 2001:db8::/32`). Any other address is dropped before the password is asked. See [VNC allow-list](#vnc-allow-list).                                                                                                                                                                  |
 | `WS_BUFFER_SIZE`        | No          | `500`                   | Ring buffer size for WebSocket event replay on client reconnect                                                                                                                                                                                                                                                                                                                        |
 | `WS_MAX_SUBSCRIBERS`    | No          | `10`                    | Maximum simultaneous WebSocket subscribers                                                                                                                                                                                                                                                                                                                                             |
 | `WS_HEARTBEAT_INTERVAL` | No          | `30`                    | WebSocket ping interval in seconds for zombie connection detection                                                                                                                                                                                                                                                                                                                     |
@@ -552,6 +553,21 @@ make logs S=bridge ENV=local           # stream local bridge logs
 
 Each container keeps at most five log files of 10 MB (`x-log-limits` in `docker-compose.yml`), so the logs reach back only that far and cannot fill the disk. A limit applies when a container is created: from the next deploy.
 
+### VNC allow-list
+
+The VNC domain shows the Gateway's screen and restarts the Gateway, and only you use it. Set `VNC_ALLOWED_IPS` in `.env` to the addresses you reach it from:
+
+```bash
+VNC_ALLOWED_IPS=203.0.113.7 2001:db8::/32
+```
+
+- Entries are IPv4 or IPv6 addresses or CIDR ranges, separated by spaces. `make sync` and `make deploy` refuse an entry that is neither.
+- Caddy closes the connection of any other address without an answer, before it asks for the password.
+- Without the variable, every address reaches the password prompt, as before.
+- List both your IPv4 and your IPv6 address if `VNC_DOMAIN` has an AAAA record. The address is the one of the connection itself: behind a proxy such as Cloudflare's, it is the proxy's.
+- The weekly 2FA approval goes through this domain: list every place you approve it from, or use a VPN with a fixed address.
+- If your address changes and the page no longer opens, update `.env` and run `make sync S=caddy` (`make deploy` in shared mode). Both go through SSH, which this list does not touch.
+
 ### Which service to sync
 
 After changing a variable in `.env`, restart only the affected service. Restarting `ib-gateway` needs a new 2FA approval.
@@ -565,6 +581,7 @@ After changing a variable in `.env`, restart only the affected service. Restarti
 | `AUTO_RESTART_TIME`, `TIME_ZONE`, `JAVA_HEAP_SIZE` | ib-gateway                  | `make sync S=gateway`                    |
 | `VNC_SERVER_PASSWORD`                              | ib-gateway, caddy\*         | `make sync S="gateway caddy"`            |
 | `VNC_BASIC_AUTH_USER`                              | caddy\*                     | `make sync S=caddy`                      |
+| `VNC_ALLOWED_IPS`                                  | caddy\*                     | `make sync S=caddy`                      |
 | `SITE_DOMAIN`                                      | caddy\*                     | `make sync S=caddy`                      |
 | `VNC_DOMAIN`                                       | caddy\*, gateway-controller | `make sync S="caddy gateway-controller"` |
 | `RESEND_API_KEY`                                   | gateway-controller          | `make sync S=gateway-controller`         |
@@ -795,6 +812,7 @@ event = TypeAdapter(WsEnvelope).validate_python(data)
 - The answers of the services do not say what runs them (no `Server` header through Caddy)
 - Every container's log has a size limit, and every image is named by its digest
 - The VNC domain is behind HTTP Basic Auth, and the VNC session itself is password-protected (`VNC_SERVER_PASSWORD` for both)
+- With `VNC_ALLOWED_IPS`, the VNC domain answers the listed addresses only (see [VNC allow-list](#vnc-allow-list))
 - No credentials stored in the repository
 
 ## Current Status

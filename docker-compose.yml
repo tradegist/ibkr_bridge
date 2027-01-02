@@ -137,6 +137,8 @@ services:
       SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
       VNC_SERVER_PASSWORD: ${VNC_SERVER_PASSWORD:?Set VNC_SERVER_PASSWORD in .env}
       VNC_BASIC_AUTH_USER: ${VNC_BASIC_AUTH_USER:-admin}
+      # Never empty: with an empty list Caddy lets no address in.
+      VNC_ALLOWED_IPS: ${VNC_ALLOWED_IPS:-0.0.0.0/0 ::/0}
     volumes:
       - ./infra/caddy/docker-entrypoint.sh:/etc/caddy/docker-entrypoint.sh:ro
       - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro

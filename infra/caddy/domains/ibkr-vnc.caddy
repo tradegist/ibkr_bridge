@@ -4,16 +4,29 @@
     header Strict-Transport-Security "max-age=31536000"
     header -Server
 
-    basic_auth {
-        {$VNC_BASIC_AUTH_USER} {$VNC_BASIC_AUTH_HASH}
+    # Only the addresses of VNC_ALLOWED_IPS reach this domain; without it,
+    # everyone does. `remote_ip` is the address of the connection itself, which
+    # a header cannot change.
+    @outside not remote_ip {$VNC_ALLOWED_IPS:0.0.0.0/0 ::/0}
+    handle @outside {
+        abort
     }
 
-    handle /gateway/* {
-        uri strip_prefix /gateway
-        reverse_proxy gateway-controller:9000
-    }
-
+    # `basic_auth` is inside this block on purpose: at the top of the site
+    # Caddy would run it before `abort`, and check the password of an address
+    # that is not allowed.
     handle {
-        reverse_proxy novnc:8080
+        basic_auth {
+            {$VNC_BASIC_AUTH_USER} {$VNC_BASIC_AUTH_HASH}
+        }
+
+        handle /gateway/* {
+            uri strip_prefix /gateway
+            reverse_proxy gateway-controller:9000
+        }
+
+        handle {
+            reverse_proxy novnc:8080
+        }
     }
 }
