@@ -59,6 +59,40 @@ class TestE2eUpStopsWhenTheStackDoesNotStart(unittest.TestCase):
         self.assertNotIn("Waiting for IB Gateway", result.stdout)
 
 
+class TestE2eRunShowsWhyTheBridgeDidNotRestart(unittest.TestCase):
+    """``make e2e-run`` with Compose, Python and sleep faked."""
+
+    def _run(self, compose_exit_status: int) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            commands = {
+                "fake-compose": f"echo written by compose >&2\nexit {compose_exit_status}",
+                "fake-python": "echo the tests ran",
+                "sleep": "exit 0",
+            }
+            for name, script in commands.items():
+                path = Path(tmp) / name
+                path.write_text(f"#!/bin/sh\n{script}\n")
+                path.chmod(0o755)
+            return subprocess.run(
+                ["make", "e2e-run", "E2E_COMPOSE=fake-compose", "PYTHON=fake-python"],
+                capture_output=True, text=True, check=False, cwd=PROJECT_DIR,
+                env={"PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}"},
+            )
+
+    def test_failure_prints_what_compose_wrote_and_runs_no_test(self) -> None:
+        result = self._run(compose_exit_status=1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("written by compose", result.stdout)
+        self.assertIn("ERROR: the bridge container did not restart", result.stdout)
+        self.assertNotIn("the tests ran", result.stdout)
+
+    def test_success_keeps_compose_quiet_and_runs_the_tests(self) -> None:
+        result = self._run(compose_exit_status=0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("written by compose", result.stdout + result.stderr)
+        self.assertIn("the tests ran", result.stdout)
+
+
 class TestDropletTargetsLoadTheEnvFiles(unittest.TestCase):
     """The targets that read ``.env`` in a shell, with a stand-in ``ssh`` and made-up files."""
 

@@ -141,7 +141,12 @@ e2e-down: ## Stop and remove E2E test stack
 	$(E2E_COMPOSE_DOWN) down
 
 e2e-run: ## Run E2E tests (stack must be up)
-	@$(E2E_COMPOSE) restart bridge > /dev/null 2>&1 && sleep 3
+	@compose_output=$$($(E2E_COMPOSE) restart bridge 2>&1) || { \
+		printf '%s\n' "$$compose_output"; \
+		echo "ERROR: the bridge container did not restart: see the error of Docker above."; \
+		exit 1; \
+	}; \
+	sleep 3
 	$(PYTHON) -m pytest services/bridge/tests/e2e/ -v
 
 e2e: ## Run E2E tests (starts/stops stack automatically)
