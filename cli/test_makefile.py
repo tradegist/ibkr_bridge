@@ -1,7 +1,11 @@
 """Tests for the commands written in the Makefile itself, not in ``cli/``."""
 
+import os
 import re
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from cli import PROJECT_DIR
 
@@ -16,6 +20,43 @@ class TestComposeCommands(unittest.TestCase):
         for command in commands:
             with self.subTest(command=command):
                 self.assertRegex(command, r"^docker compose -f docker-compose\.yml ")
+
+
+class TestE2eUpStopsWhenTheStackDoesNotStart(unittest.TestCase):
+    """``make e2e-up`` with every command faked: Compose, curl and sleep."""
+
+    def _run(self, gateway_log: str) -> subprocess.CompletedProcess[str]:
+        """Run the target with an ``up`` that fails and a gateway that logged *gateway_log*."""
+        with tempfile.TemporaryDirectory() as tmp:
+            commands = {
+                "fake-compose": f'case "$1" in up) exit 1 ;; logs) echo "{gateway_log}" ;; esac',
+                "curl": "exit 7",
+                "sleep": "exit 0",
+            }
+            for name, script in commands.items():
+                path = Path(tmp) / name
+                path.write_text(f"#!/bin/sh\n{script}\n")
+                path.chmod(0o755)
+            env_file = Path(tmp) / "env.test"
+            env_file.touch()
+            return subprocess.run(
+                ["make", "e2e-up", "E2E_COMPOSE=fake-compose", f"E2E_ENV={env_file}"],
+                capture_output=True, text=True, check=False, cwd=PROJECT_DIR,
+                env={"PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}"},
+            )
+
+    def test_does_not_wait_for_a_stack_that_did_not_start(self) -> None:
+        result = self._run(gateway_log="")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ERROR: the E2E stack did not start", result.stdout)
+        self.assertNotIn("Waiting for IB Gateway", result.stdout)
+
+    def test_still_names_a_session_conflict(self) -> None:
+        """The gateway then exits before it is healthy, which makes ``up`` fail."""
+        result = self._run(gateway_log="IBC: Existing session detected")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ERROR: Session conflict", result.stdout)
+        self.assertNotIn("Waiting for IB Gateway", result.stdout)
 
 
 class TestMarkdownFormat(unittest.TestCase):

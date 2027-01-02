@@ -101,15 +101,23 @@ e2e-up: ## Start E2E test stack (ib-gateway + bridge, paper account)
 	@if curl -sf http://localhost:15010/health | grep -q '"connected": true'; then \
 		echo "Stack already running and connected"; \
 	else \
-		$(E2E_COMPOSE) up -d --build; \
-		echo "Waiting for IB Gateway connection (up to 240s)..."; \
-		connected=false; \
-		for i in $$(seq 1 80); do \
+		stop_on_session_conflict() { \
 			if $(E2E_COMPOSE) logs ib-gateway 2>&1 | grep -q "Existing session detected"; then \
 				echo "ERROR: Session conflict — another session is using these credentials."; \
 				echo "       Close TWS/Gateway elsewhere, then retry."; \
 				exit 1; \
 			fi; \
+		}; \
+		$(E2E_COMPOSE) up -d --build || { \
+			stop_on_session_conflict; \
+			echo "ERROR: the E2E stack did not start: see the error of Docker above."; \
+			echo "       Gateway logs: $(E2E_COMPOSE) logs ib-gateway"; \
+			exit 1; \
+		}; \
+		echo "Waiting for IB Gateway connection (up to 240s)..."; \
+		connected=false; \
+		for i in $$(seq 1 80); do \
+			stop_on_session_conflict; \
 			gw_status=$$($(E2E_COMPOSE) ps ib-gateway --format '{{.State}}' 2>/dev/null); \
 			if [ "$$gw_status" = "exited" ]; then \
 				echo "ERROR: ib-gateway exited unexpectedly. Check logs:"; \

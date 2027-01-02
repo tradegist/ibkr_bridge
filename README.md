@@ -593,7 +593,7 @@ make sync ENV=local    # explicit override
 make sync LOCAL_FILES=1
 ```
 
-This runs a pre-deploy pipeline (branch check → clean tree → typecheck → lint → clean tree again, since lint formats files → unit tests → E2E tests → rsync → rebuild → [sanity check](#post-deploy-sanity-check)). The E2E tests need `.env.test`; skip them with `SKIP_E2E=1`. `make deploy` runs the same checks without the E2E tests.
+This runs a pre-deploy pipeline (branch check → clean tree → typecheck → lint → clean tree again, since lint formats files → unit tests → E2E tests → rsync → rebuild → [sanity check](#post-deploy-sanity-check)). The E2E tests need `.env.test`, the only env file they get their values from; skip them with `SKIP_E2E=1`. `make deploy` runs the same checks without the E2E tests.
 
 ## Post-Deploy Sanity Check
 
