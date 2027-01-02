@@ -76,4 +76,4 @@ The VNC site (`infra/caddy/domains/ibkr-vnc.caddy`) routes:
 - `/gateway/cgi-bin/start-gateway` → `gateway-controller:9000/cgi-bin/start-gateway`
 - `/gateway/cgi-bin/gateway-status` → `gateway-controller:9000/cgi-bin/gateway-status`
 
-All `/gateway/*` paths are protected by the VNC-domain basic auth. The bcrypt hash for `basic_auth` is generated from `VNC_SERVER_PASSWORD`, by `infra/caddy/docker-entrypoint.sh` in standalone mode and by `make deploy` in shared mode.
+All `/gateway/*` paths are protected by the VNC-domain basic auth. The bcrypt hash for `basic_auth` is generated from `VNC_SERVER_PASSWORD`, by `infra/caddy/docker-entrypoint.sh` in standalone mode and by `make deploy` or `make sync S=caddy` in shared mode.

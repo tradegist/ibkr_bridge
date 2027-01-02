@@ -239,7 +239,7 @@ POST /gateway/cgi-bin/start-gateway    # Start the ib-gateway container
 GET  /gateway/cgi-bin/gateway-status   # Check ib-gateway container state
 ```
 
-These endpoints are served on the **VNC domain** (not `SITE_DOMAIN`), accessible via the gateway-controller container. The entire VNC domain is protected by HTTP Basic Auth (username defaults to `admin`, password is `VNC_SERVER_PASSWORD`). Caddy needs a bcrypt hash of that password. In standalone mode the Caddy container computes it when it starts. In shared mode `make deploy` computes it with `htpasswd` (see [VNC basic auth hash](#vnc-basic-auth-hash)).
+These endpoints are served on the **VNC domain** (not `SITE_DOMAIN`), accessible via the gateway-controller container. The entire VNC domain is protected by HTTP Basic Auth (username defaults to `admin`, password is `VNC_SERVER_PASSWORD`). Caddy needs a bcrypt hash of that password. In standalone mode the Caddy container computes it when it starts. In shared mode `make deploy` and `make sync S=caddy` compute it with `htpasswd` (see [VNC basic auth hash](#vnc-basic-auth-hash)).
 
 ## Architecture
 
@@ -342,7 +342,7 @@ make deploy
 
 #### VNC basic auth hash
 
-In shared mode, `make deploy` templates the Caddy snippet with a bcrypt hash derived from `VNC_SERVER_PASSWORD`. How it is computed depends on your OS:
+In shared mode, `make deploy` and `make sync S=caddy` template the Caddy snippet with a bcrypt hash derived from `VNC_SERVER_PASSWORD`. How it is computed depends on your OS:
 
 **macOS** — `htpasswd` is built-in. `make deploy` computes the hash automatically, nothing to do.
 
@@ -567,7 +567,7 @@ VNC_ALLOWED_IPS=203.0.113.7 198.51.100.0/24
 - List your IPv4 addresses, and give `VNC_DOMAIN` no AAAA record. The Docker network has no IPv6, so Caddy sees every client that connects over IPv6 as the network's own gateway address: a client's IPv6 address in the list matches nobody. Never list that gateway address, which would let in every IPv6 client.
 - The address is the one of the connection itself: behind a proxy such as Cloudflare's, it is the proxy's.
 - The weekly 2FA approval goes through this domain: list every place you approve it from, or use a VPN with a fixed address.
-- If your address changes and the page no longer opens, update `.env` and run `make sync S=caddy` (`make deploy` in shared mode). Both go through SSH, which this list does not touch.
+- If your address changes and the page no longer opens, update `.env` and run `make sync S=caddy`. It goes through SSH, which this list does not touch, and it does not restart the Gateway.
 
 ### Which service to sync
 
@@ -590,7 +590,9 @@ After changing a variable in `.env`, restart only the affected service. Restarti
 | `ALERT_EMAIL_FROM`                                 | gateway-controller          | `make sync S=gateway-controller`         |
 | Multiple or unsure                                 | all                         | `make sync`                              |
 
-\* In shared mode, run `make deploy` instead for these variables: Caddy belongs to the host project, and only `make deploy` updates the snippets it reads.
+\* In shared mode Caddy belongs to the host project. `S=caddy` then writes the values into the snippets that the host's Caddy reads and reloads it, without restarting any container. Name it: `make sync` alone does not do it. `SITE_DOMAIN` is set in the host project instead.
+
+Like for the other services, `S=caddy` uses the files of the last deploy. To send a changed Caddy file too, add `LOCAL_FILES=1`.
 
 ### Syncing code changes
 

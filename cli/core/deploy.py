@@ -178,10 +178,10 @@ def _validate_site_snippet_routes(content: str, snippet_name: str, prefixes: lis
                 f"must be namespaced under a project prefix to avoid collisions.")
 
 
-def _deploy_caddy_snippets(droplet_ip: str) -> None:
-    """Copy project Caddy snippets to /opt/caddy-shared/ and reload Caddy."""
+def _deploy_caddy_snippets(droplet_ip: str, caddy_dir: Path) -> None:
+    """Copy the Caddy snippets of *caddy_dir* to /opt/caddy-shared/ and reload Caddy."""
     cfg = config()
-    caddy_dir = cfg.project_dir / "infra" / "caddy"
+    _compute_vnc_basic_auth_hash()  # Sets the login that the VNC snippet needs in os.environ.
     deployed = False
 
     ssh_cmd(droplet_ip,
@@ -291,8 +291,7 @@ def _deploy_shared(skip_post_check):
             f"docker compose -f docker-compose.yml -f docker-compose.shared.yml "
             f"{net_overlay}up -d --build --force-recreate")
 
-    _compute_vnc_basic_auth_hash()
-    _deploy_caddy_snippets(droplet_ip)
+    _deploy_caddy_snippets(droplet_ip, cfg.project_dir / "infra" / "caddy")
 
     print()
     print("=" * 44)

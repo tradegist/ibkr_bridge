@@ -130,4 +130,4 @@ Until we have either, treat the cause as "unknown, suspected stuck TLS state, re
 
 ## Removing the diagnostic logging
 
-When you are done, remove the `log` block from the deployed snippet and run the `caddy reload` snippet from the "Quick recovery" section above. The next `make deploy` also overwrites the snippet with the version in the repo, which has no `log` block. In shared mode it then reloads Caddy; in standalone mode it does not, so logging stays on until you run the reload snippet or `make sync S=caddy` (which restarts Caddy and drops VNC sessions).
+When you are done, remove the `log` block from the deployed snippet and run the `caddy reload` snippet from the "Quick recovery" section above. The next `make deploy` also overwrites the snippet with the version in the repo, which has no `log` block. In shared mode it then reloads Caddy; in standalone mode it does not, so logging stays on until you run the reload snippet or `make sync S=caddy` (which restarts Caddy there and drops VNC sessions).
