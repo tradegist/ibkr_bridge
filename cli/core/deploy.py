@@ -216,6 +216,13 @@ def _deploy_caddy_snippets(droplet_ip: str) -> None:
                 "caddy reload --config /etc/caddy/Caddyfile")
 
 
+# The default of htpasswd, 5, allows hundreds of guesses a second. Each step
+# doubles the work of a guess, which the droplet does: with Caddy's own 14, a
+# stranger who sends one wrong password a second keeps a CPU busy. Caddy
+# remembers a right password, so only the first request pays for it.
+_VNC_BCRYPT_COST = 10
+
+
 def _compute_vnc_basic_auth_hash() -> None:
     """Compute VNC_BASIC_AUTH_HASH from VNC_SERVER_PASSWORD if not already set.
 
@@ -237,7 +244,7 @@ def _compute_vnc_basic_auth_hash() -> None:
     # Password is passed via stdin (not argv) to avoid leaking it in process listings.
     try:
         result = subprocess.run(
-            ["htpasswd", "-nBi", "user"],
+            ["htpasswd", "-nBi", "-C", str(_VNC_BCRYPT_COST), "user"],
             input=f"{password}\n",
             capture_output=True,
             text=True,

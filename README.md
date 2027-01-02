@@ -355,10 +355,10 @@ apt install apache2-utils   # Debian/Ubuntu
 **Windows** — `htpasswd` is not available. Pre-compute the hash in Git Bash or WSL and add it to `.env` before running `make deploy`:
 
 ```bash
-htpasswd -nbB admin yourpassword
-# Output: admin:$2y$05$...
+htpasswd -nbB -C 10 admin yourpassword
+# Output: admin:$2y$10$...
 # Copy only the hash part (after "admin:") into .env:
-VNC_BASIC_AUTH_HASH=$2y$05$...
+VNC_BASIC_AUTH_HASH=$2y$10$...
 ```
 
 ### Local development
