@@ -239,7 +239,7 @@ POST /gateway/cgi-bin/start-gateway    # Start the ib-gateway container
 GET  /gateway/cgi-bin/gateway-status   # Check ib-gateway container state
 ```
 
-These endpoints are served on the **VNC domain** (not `SITE_DOMAIN`), accessible via the gateway-controller container. The entire VNC domain is protected by HTTP Basic Auth (username defaults to `admin`, password is `VNC_SERVER_PASSWORD`). Caddy needs a bcrypt hash of that password. In standalone mode the Caddy container computes it when it starts. In shared mode `make deploy` computes it with `htpasswd` (see [VNC basic auth hash](#vnc-basic-auth-hash)).
+These endpoints are served on the **VNC domain** (not `SITE_DOMAIN`), accessible via the gateway-controller container. The entire VNC domain is protected by HTTP Basic Auth (username defaults to `admin`, password is `VNC_SERVER_PASSWORD`). Caddy needs a bcrypt hash of that password. In standalone mode the Caddy container computes it when it starts. In shared mode `make deploy` and `make sync S=caddy` compute it with `htpasswd` (see [VNC basic auth hash](#vnc-basic-auth-hash)).
 
 ## Architecture
 
@@ -342,17 +342,17 @@ make deploy
 
 #### VNC basic auth hash
 
-In shared mode, `make deploy` templates the Caddy snippet with a bcrypt hash derived from `VNC_SERVER_PASSWORD`. How it is computed depends on your OS:
+In shared mode, `make deploy` and `make sync S=caddy` template the Caddy snippet with a bcrypt hash derived from `VNC_SERVER_PASSWORD`. How it is computed depends on your OS:
 
-**macOS** — `htpasswd` is built-in. `make deploy` computes the hash automatically, nothing to do.
+**macOS** — `htpasswd` is built-in. Both commands compute the hash automatically, nothing to do.
 
-**Linux** — install `htpasswd` first, then `make deploy` handles the rest:
+**Linux** — install `htpasswd` first, then both commands handle the rest:
 
 ```bash
 apt install apache2-utils   # Debian/Ubuntu
 ```
 
-**Windows** — `htpasswd` is not available. Pre-compute the hash in Git Bash or WSL and add it to `.env` before running `make deploy`:
+**Windows** — `htpasswd` is not available. Pre-compute the hash in Git Bash or WSL and add it to `.env` before running either command:
 
 ```bash
 htpasswd -nbB -C 14 admin yourpassword
@@ -411,7 +411,7 @@ Configuration is split into two files to separate container config from CLI-only
 | `TIME_ZONE`             | No          | `America/New_York`      | Timezone (tz database format)                                                                                                                                                                                                                                                                                                                                                          |
 | `AUTO_RESTART_TIME`     | No          | `11:30 PM`              | Daily IB Gateway restart time (`HH:MM AM/PM`, in `TIME_ZONE`). Daily restarts reuse the session (no 2FA), but the first restart after Sunday 01:00 ET each week needs a full login with a 2FA approval — pick a time you can approve it on Sunday, outside your trading hours. Changing it recreates the `ib-gateway` container (2FA on deploy).                                       |
 | `VNC_BASIC_AUTH_USER`   | No          | `admin`                 | Username for VNC domain basic auth                                                                                                                                                                                                                                                                                                                                                     |
-| `VNC_BASIC_AUTH_HASH`   | No          | auto-computed           | Bcrypt hash for VNC basic auth. Read in shared mode only, where it is derived from `VNC_SERVER_PASSWORD` at deploy time via `htpasswd`. Set it yourself only where `htpasswd` is not available (see [VNC basic auth hash](#vnc-basic-auth-hash)).                                                                                                                                      |
+| `VNC_BASIC_AUTH_HASH`   | No          | auto-computed           | Bcrypt hash for VNC basic auth. Read in shared mode only, where it is derived from `VNC_SERVER_PASSWORD` via `htpasswd` by `make deploy` and `make sync S=caddy`. Set it yourself only where `htpasswd` is not available (see [VNC basic auth hash](#vnc-basic-auth-hash)).                                                                                                            |
 | `VNC_ALLOWED_IPS`       | No          | everyone                | IP addresses and CIDR ranges that may reach the VNC domain, separated by spaces (e.g. `203.0.113.7 198.51.100.0/24`). Any other address is dropped before the password is asked. See [VNC allow-list](#vnc-allow-list).                                                                                                                                                                |
 | `WS_BUFFER_SIZE`        | No          | `500`                   | Ring buffer size for WebSocket event replay on client reconnect                                                                                                                                                                                                                                                                                                                        |
 | `WS_MAX_SUBSCRIBERS`    | No          | `10`                    | Maximum simultaneous WebSocket subscribers                                                                                                                                                                                                                                                                                                                                             |
@@ -471,7 +471,7 @@ Two domain names are **required**. Caddy uses them to automatically provision TL
 
 Caddy answers with `Strict-Transport-Security: max-age=31536000` for both hosts (not for their subdomains): after a first visit, a browser refuses plain HTTP for them for a year. It also removes the `Server` header of the services' answers.
 
-In shared mode the host project's Caddy answers. The VNC domain keeps both settings, which are part of the snippet that `make deploy` copies. `SITE_DOMAIN` is a site block of the host project: add the two `header` lines of `infra/caddy/Caddyfile` there by hand, if it does not have them. The domains of other projects on the same Caddy are not covered.
+In shared mode the host project's Caddy answers. The VNC domain keeps both settings, which are part of the snippet that `make deploy` and `make sync S=caddy` write there. `SITE_DOMAIN` is a site block of the host project: add the two `header` lines of `infra/caddy/Caddyfile` there by hand, if it does not have them. The domains of other projects on the same Caddy are not covered.
 
 ## Droplet Sizing
 
@@ -567,7 +567,8 @@ VNC_ALLOWED_IPS=203.0.113.7 198.51.100.0/24
 - List your IPv4 addresses, and give `VNC_DOMAIN` no AAAA record. The Docker network has no IPv6, so Caddy sees every client that connects over IPv6 as the network's own gateway address: a client's IPv6 address in the list matches nobody. Never list that gateway address, which would let in every IPv6 client.
 - The address is the one of the connection itself: behind a proxy such as Cloudflare's, it is the proxy's.
 - The weekly 2FA approval goes through this domain: list every place you approve it from, or use a VPN with a fixed address.
-- If your address changes and the page no longer opens, update `.env` and run `make sync S=caddy` (`make deploy` in shared mode). Both go through SSH, which this list does not touch.
+- If your address changes and the page no longer opens, update `.env` and run `make sync S=caddy`. It goes through SSH, which this list does not touch, and it does not restart the Gateway.
+- The list needs Caddy files that read it. If the last deploy is older than this setting, send them once with `make sync LOCAL_FILES=1 S=caddy`. In shared mode `make sync S=caddy` warns when `VNC_ALLOWED_IPS` is not applied.
 
 ### Which service to sync
 
@@ -590,7 +591,9 @@ After changing a variable in `.env`, restart only the affected service. Restarti
 | `ALERT_EMAIL_FROM`                                 | gateway-controller          | `make sync S=gateway-controller`         |
 | Multiple or unsure                                 | all                         | `make sync`                              |
 
-\* In shared mode, run `make deploy` instead for these variables: Caddy belongs to the host project, and only `make deploy` updates the snippets it reads.
+\* In shared mode Caddy belongs to the host project. `S=caddy` then writes the values into the snippets that the host's Caddy reads and reloads it, without restarting any container. The reload closes the WebSocket connections open through that Caddy (VNC, event streams, those of other projects): clients must reconnect. Name it: `make sync` alone does not do it. `SITE_DOMAIN` is set in the host project instead.
+
+Like for the other services, `S=caddy` uses the files of the last deploy. To send a changed Caddy file too, add `LOCAL_FILES=1`.
 
 ### Syncing code changes
 

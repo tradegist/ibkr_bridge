@@ -3,6 +3,9 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
+import tempfile
+from pathlib import Path
 
 from cli.core import (
     CoreConfig,
@@ -173,6 +176,55 @@ def _sync_local_files(droplet_ip: str, *, strict_host_check: bool = True) -> Non
     print(f"Deployed commit: {sha[:12]}")
 
 
+def _update_shared_caddy(droplet_ip: str) -> None:
+    """Fill in this project's Caddy snippets again and reload the host project's Caddy.
+
+    The snippets are the droplet's copy, from the last command that sent files:
+    like for any other service, a sync without --local-files changes values of
+    ``.env`` only. The local files can be those of a branch nobody reviewed.
+    They are only compared with the droplet's copy, in both directions.
+
+    Whoever can write on the droplet can change that copy, and the environment
+    of this command holds every local secret: a variable that no local snippet
+    reads stops the command before anything is filled in. The other way round,
+    a variable that is set but that the copy does not read gets a warning: its
+    value changes nothing.
+    """
+    # Not at the top of the file: deploy.py imports this module.
+    from cli.core.deploy import _deploy_caddy_snippets, _snippet_variables
+
+    print("Updating the Caddy snippets with the values of .env...")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            subprocess.run(
+                ["scp", "-r", "-q", "-i", ssh_key_path(),
+                 f"root@{droplet_ip}:{config().remote_dir}/infra/caddy", tmp],
+                check=True,
+            )
+        except subprocess.CalledProcessError:
+            die("Could not read the Caddy files of the last deploy from the droplet (error "
+                "above). If this project was never deployed there, run `make deploy`.")
+        deployed_dir = Path(tmp) / "caddy"
+        deployed_variables = _snippet_variables(deployed_dir)
+        local_variables = _snippet_variables(config().project_dir / "infra" / "caddy")
+        unexpected = deployed_variables - local_variables
+        if unexpected:
+            die(f"The Caddy snippets on the droplet read {', '.join(sorted(unexpected))}, which "
+                "no local snippet reads. Nothing was filled in: it could send a local secret to "
+                "the droplet. If the local files are older than the last deploy, update them "
+                "(`git pull`) and run this command again. Otherwise somebody changed the snippets "
+                "on the droplet, or the local ones no longer read it: to replace the droplet's "
+                "with the local ones, run `make sync LOCAL_FILES=1 S=caddy`.")
+        _deploy_caddy_snippets(droplet_ip, deployed_dir)
+    not_applied = sorted(
+        name for name in local_variables - deployed_variables if env(name, ""))
+    if not_applied:
+        print(f"WARNING: not applied: {', '.join(not_applied)}. The Caddy snippets of the last "
+              "deploy, which this command uses, do not read every variable that the local ones "
+              "read. To send the local ones, run `make sync LOCAL_FILES=1 S=caddy`.",
+              file=sys.stderr)
+
+
 def run(args: argparse.Namespace) -> None:
     load_env()
     cfg = config()
@@ -241,12 +293,22 @@ def _sync(args, cfg, droplet_ip):
                 die(f"Unknown service: {name}\nValid names: {valid}")
             services.append(svc)
 
-        svc_str = " ".join(services)
-        print(f"{'Rebuilding + restarting' if build else 'Restarting'}: {svc_str}...")
-        ssh_cmd(droplet_ip,
-                f"cd {cfg.remote_dir} && {compose_env}{net_env}"
-                f"COMPOSE_PROFILES='{profiles}' "
-                f"docker compose {compose_files}up -d {build}--force-recreate {svc_str}")
+        # In shared mode Caddy is the host project's: it has no container here.
+        update_shared_caddy = is_shared() and "caddy" in services
+        if update_shared_caddy:
+            services = [svc for svc in services if svc != "caddy"]
+
+        # Without a service name, `up` would recreate every container.
+        if services:
+            svc_str = " ".join(services)
+            print(f"{'Rebuilding + restarting' if build else 'Restarting'}: {svc_str}...")
+            ssh_cmd(droplet_ip,
+                    f"cd {cfg.remote_dir} && {compose_env}{net_env}"
+                    f"COMPOSE_PROFILES='{profiles}' "
+                    f"docker compose {compose_files}up -d {build}--force-recreate {svc_str}")
+
+        if update_shared_caddy:
+            _update_shared_caddy(droplet_ip)
 
     if args.local_files:
         post_deploy_sanity_check(droplet_ip, skip_flag=args.skip_post_check)

@@ -134,6 +134,23 @@ def _deploy_standalone(skip_post_check):
     post_deploy_sanity_check(droplet_ip, skip_flag=skip_post_check)
 
 
+# The folders of infra/caddy whose snippets go to the host's Caddy.
+_SNIPPET_DIRS = ("sites", "domains")
+
+# ``{$NAME}``, ``{$NAME:default}`` or ``{$NAME:-default}`` in a Caddy snippet.
+_SNIPPET_PLACEHOLDER = re.compile(r'\{\$([A-Z_][A-Z0-9_]*)(?::-?([^}]*))?\}')
+
+
+def _snippet_variables(caddy_dir: Path) -> set[str]:
+    """Return the names of the variables that the Caddy snippets of *caddy_dir* read."""
+    return {
+        match.group(1)
+        for subdir in _SNIPPET_DIRS
+        for snippet in (caddy_dir / subdir).glob("*.caddy")
+        for match in _SNIPPET_PLACEHOLDER.finditer(snippet.read_text())
+    }
+
+
 def _template_caddy_snippet(src: Path) -> str:
     """Pre-template a Caddy snippet by substituting {$VAR} and {$VAR:-default} placeholders.
 
@@ -147,11 +164,10 @@ def _template_caddy_snippet(src: Path) -> str:
     Raises if any required var (no default) is not set.
     """
     content = src.read_text()
-    pattern = re.compile(r'\{\$([A-Z_][A-Z0-9_]*)(?::-?([^}]*))?\}')
-    refs = pattern.findall(content)
+    refs = _SNIPPET_PLACEHOLDER.findall(content)
     if not refs:
         return content
-    missing = [m.group(1) for m in pattern.finditer(content) if m.group(2) is None and not os.environ.get(m.group(1))]
+    missing = [m.group(1) for m in _SNIPPET_PLACEHOLDER.finditer(content) if m.group(2) is None and not os.environ.get(m.group(1))]
     if missing:
         die(f"Caddy snippet {src.name} references undefined env vars: "
             f"{', '.join(missing)}\nSet them in .env before deploying.")
@@ -160,7 +176,7 @@ def _template_caddy_snippet(src: Path) -> str:
         name, default = m.group(1), m.group(2) or ""
         return os.environ.get(name) or default
 
-    return pattern.sub(_sub, content)
+    return _SNIPPET_PLACEHOLDER.sub(_sub, content)
 
 
 def _validate_site_snippet_routes(content: str, snippet_name: str, prefixes: list[str]) -> None:
@@ -178,16 +194,16 @@ def _validate_site_snippet_routes(content: str, snippet_name: str, prefixes: lis
                 f"must be namespaced under a project prefix to avoid collisions.")
 
 
-def _deploy_caddy_snippets(droplet_ip: str) -> None:
-    """Copy project Caddy snippets to /opt/caddy-shared/ and reload Caddy."""
+def _deploy_caddy_snippets(droplet_ip: str, caddy_dir: Path) -> None:
+    """Copy the Caddy snippets of *caddy_dir* to /opt/caddy-shared/ and reload Caddy."""
     cfg = config()
-    caddy_dir = cfg.project_dir / "infra" / "caddy"
+    _compute_vnc_basic_auth_hash()  # Sets the login that the VNC snippet needs in os.environ.
     deployed = False
 
     ssh_cmd(droplet_ip,
-            "mkdir -p /opt/caddy-shared/sites /opt/caddy-shared/domains")
+            "mkdir -p " + " ".join(f"/opt/caddy-shared/{subdir}" for subdir in _SNIPPET_DIRS))
 
-    for subdir in ("sites", "domains"):
+    for subdir in _SNIPPET_DIRS:
         src_dir = caddy_dir / subdir
         if not src_dir.is_dir():
             continue
@@ -291,8 +307,7 @@ def _deploy_shared(skip_post_check):
             f"docker compose -f docker-compose.yml -f docker-compose.shared.yml "
             f"{net_overlay}up -d --build --force-recreate")
 
-    _compute_vnc_basic_auth_hash()
-    _deploy_caddy_snippets(droplet_ip)
+    _deploy_caddy_snippets(droplet_ip, cfg.project_dir / "infra" / "caddy")
 
     print()
     print("=" * 44)
