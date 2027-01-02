@@ -59,7 +59,7 @@ Test conventions and the two-location model layout. Service-specific rules live 
 - E2E tests run against a local Docker stack defined by `docker-compose.test.yml` (ib-gateway + bridge, no Caddy/noVNC/controller).
 - **Paper account credentials required** — real orders are placed in paper mode.
 - Credentials live in `.env.test` (gitignored). Template: `env_examples/env.test`.
-- **`make e2e-up` waits up to 240 seconds** for the IB Gateway to connect. It detects session conflicts ("Existing session detected") and Gateway exits, failing fast with actionable error messages.
+- **`make e2e-up` waits up to 240 seconds** for the IB Gateway to connect. It detects session conflicts ("Existing session detected") and Gateway exits, failing fast with actionable error messages, and stops at once when Docker cannot build or start the stack.
 - **`make e2e-run`** restarts the `bridge` container (to pick up code changes from volume mounts), then runs the E2E tests. Safe to call repeatedly during development.
 - **Test bridge runs on `localhost:15010`** with hardcoded token `test-token`.
 - `make e2e` starts the stack, runs pytest, tears down, even when a test fails. It leaves the stack running if it was already up.

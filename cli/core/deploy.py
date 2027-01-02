@@ -216,6 +216,14 @@ def _deploy_caddy_snippets(droplet_ip: str) -> None:
                 "caddy reload --config /etc/caddy/Caddyfile")
 
 
+# The cost of a guess against the configured user name: the default of
+# htpasswd, 5, allows hundreds a second, and each step doubles the work.
+# 14 is what standalone mode gets from `caddy hash-password` (Caddy 2.11), so
+# the two modes protect the password equally. Caddy remembers the result for
+# a password, so a right one pays on the first request only.
+_VNC_BCRYPT_COST = 14
+
+
 def _compute_vnc_basic_auth_hash() -> None:
     """Compute VNC_BASIC_AUTH_HASH from VNC_SERVER_PASSWORD if not already set.
 
@@ -237,7 +245,7 @@ def _compute_vnc_basic_auth_hash() -> None:
     # Password is passed via stdin (not argv) to avoid leaking it in process listings.
     try:
         result = subprocess.run(
-            ["htpasswd", "-nBi", "user"],
+            ["htpasswd", "-nBi", "-C", str(_VNC_BCRYPT_COST), "user"],
             input=f"{password}\n",
             capture_output=True,
             text=True,

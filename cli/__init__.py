@@ -178,6 +178,21 @@ _CONFIG = CoreConfig(
     compose_env_fn=_compose_env,
     size_selector_fn=_droplet_size,
     route_prefixes=["/ibkr"],
+    # What the unit and E2E tests of a deploy must not inherit from .env and
+    # .env.droplet. Compose prefers an exported variable to --env-file, so the
+    # E2E gateway would log in with the production account, not .env.test's.
+    # Every variable of docker-compose.yml belongs here (cli/test_cli.py).
+    test_env_strip=[
+        "TWS_USERID", "TWS_PASSWORD", "TRADING_MODE", "AUTO_RESTART_TIME",
+        "JAVA_HEAP_SIZE", "TIME_ZONE",
+        "VNC_SERVER_PASSWORD", "VNC_BASIC_AUTH_USER", "VNC_BASIC_AUTH_HASH",
+        "VNC_DOMAIN", "SITE_DOMAIN",
+        "API_TOKEN", "WS_BUFFER_SIZE", "WS_MAX_SUBSCRIBERS", "WS_HEARTBEAT_INTERVAL",
+        "LOG_LEVEL",
+        "RESEND_API_KEY", "ALERT_REPORT_EMAIL_TO", "ALERT_EMAIL_FROM",
+        "COMPOSE_PROJECT_NAME", "SHARED_NETWORK",
+        "DO_API_TOKEN",
+    ],
     pre_sync_hook=_pre_sync_hook,
 )
 

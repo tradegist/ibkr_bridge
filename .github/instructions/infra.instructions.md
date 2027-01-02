@@ -67,7 +67,7 @@ A single `/ibkr` prefix covers `/ibkr/order`, `/ibkr/trades`, `/ibkr/ws/events`,
 
 ## VNC basic auth
 
-- The entire VNC domain is protected by HTTP Basic Auth. Caddy's `basic_auth` directive uses a bcrypt hash of `VNC_SERVER_PASSWORD`. In standalone mode `infra/caddy/docker-entrypoint.sh` generates it at container startup. In shared mode this project's Caddy does not run: `make deploy` generates it with `htpasswd` (or takes `VNC_BASIC_AUTH_HASH` from `.env`) and writes it into the snippet.
+- The entire VNC domain is protected by HTTP Basic Auth. Caddy's `basic_auth` directive uses a bcrypt hash of `VNC_SERVER_PASSWORD`. In standalone mode `infra/caddy/docker-entrypoint.sh` generates it at container startup. In shared mode this project's Caddy does not run: `make deploy` generates it with `htpasswd`, at a cost of 14, the same as `caddy hash-password` gives in standalone mode (`_VNC_BCRYPT_COST` in `cli/core/deploy.py`, which says what that number limits), or takes `VNC_BASIC_AUTH_HASH` from `.env`, and writes it into the snippet.
 - Username defaults to `admin`; override via `VNC_BASIC_AUTH_USER` env var.
 
 ## noVNC

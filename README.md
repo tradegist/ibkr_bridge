@@ -355,10 +355,10 @@ apt install apache2-utils   # Debian/Ubuntu
 **Windows** — `htpasswd` is not available. Pre-compute the hash in Git Bash or WSL and add it to `.env` before running `make deploy`:
 
 ```bash
-htpasswd -nbB admin yourpassword
-# Output: admin:$2y$05$...
+htpasswd -nbB -C 14 admin yourpassword
+# Output: admin:$2y$14$...
 # Copy only the hash part (after "admin:") into .env:
-VNC_BASIC_AUTH_HASH=$2y$05$...
+VNC_BASIC_AUTH_HASH=$2y$14$...
 ```
 
 ### Local development
@@ -593,7 +593,7 @@ make sync ENV=local    # explicit override
 make sync LOCAL_FILES=1
 ```
 
-This runs a pre-deploy pipeline (branch check → clean tree → typecheck → lint → clean tree again, since lint formats files → unit tests → E2E tests → rsync → rebuild → [sanity check](#post-deploy-sanity-check)). The E2E tests need `.env.test`; skip them with `SKIP_E2E=1`. `make deploy` runs the same checks without the E2E tests.
+This runs a pre-deploy pipeline (branch check → clean tree → typecheck → lint → clean tree again, since lint formats files → unit tests → E2E tests → rsync → rebuild → [sanity check](#post-deploy-sanity-check)). The E2E tests need `.env.test`, the only env file they get their values from; skip them with `SKIP_E2E=1`. `make deploy` runs the same checks without the E2E tests.
 
 ## Post-Deploy Sanity Check
 
@@ -648,7 +648,7 @@ make e2e-down     # stop and remove test stack
 - Credentials live in `.env.test` (gitignored). Template: `env_examples/env.test`.
 - `make e2e-run` restarts the `bridge` container to pick up code changes from volume mounts.
 - Test bridge runs on `localhost:15010` with token `test-token`.
-- Gateway startup takes 30–120 seconds (Java + IBKR authentication). The `e2e-up` target waits up to 240 seconds and detects session conflicts (another TWS/Gateway using the same credentials).
+- Gateway startup takes 30–120 seconds (Java + IBKR authentication). The `e2e-up` target waits up to 240 seconds and detects session conflicts (another TWS/Gateway using the same credentials), and stops at once when Docker cannot build or start the stack.
 
 ## TypeScript Types
 

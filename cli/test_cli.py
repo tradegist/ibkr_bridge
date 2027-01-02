@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -10,7 +11,8 @@ import unittest.mock
 from pathlib import Path
 
 from cli import PROJECT_DIR, call_bridge_api, get_cli_env
-from cli.core import pre_sync_checks
+from cli.core import config, pre_sync_checks
+from cli.core.sync import _test_subprocess_env
 
 
 class TestGetCliEnv(unittest.TestCase):
@@ -143,6 +145,36 @@ class TestDeployRefusesAnApiTokenThatCouldBeGuessed(unittest.TestCase):
         self.assertIn("API_TOKEN is shorter than 32 characters", error)
         self.assertNotIn("31", error)
         self.assertNotIn("short-and-easy", error)
+
+
+# A variable that Compose fills in: ``${NAME}``, ``${NAME:-default}`` or ``$NAME``,
+# in either case. ``$$`` is an escaped dollar sign, not a variable.
+_COMPOSE_VARIABLE = r"(?<!\$)\$\{?([A-Za-z_][A-Za-z0-9_]*)"
+
+
+class TestPreDeployTestsGetNoProductionValue(unittest.TestCase):
+    """``sync`` loads ``.env``, then runs the unit and the E2E tests."""
+
+    def test_no_variable_of_the_compose_files_reaches_them(self) -> None:
+        """Compose prefers an exported variable to ``--env-file .env.test``.
+
+        With the production login, the E2E gateway takes over the droplet's
+        IBKR session.
+        """
+        names = {
+            name
+            for file in ("docker-compose.yml", "docker-compose.test.yml")
+            for name in re.findall(_COMPOSE_VARIABLE, (PROJECT_DIR / file).read_text())
+        }
+        self.assertLessEqual({"TWS_USERID", "TWS_PASSWORD", "API_TOKEN"}, names)
+        production = dict.fromkeys(names, "production")
+        with unittest.mock.patch.dict(os.environ, {"PATH": "/bin", **production}, clear=True):
+            self.assertEqual(_test_subprocess_env(config()), {"PATH": "/bin"})
+
+    def test_the_cli_own_credentials_do_not_reach_them(self) -> None:
+        credentials = {"DO_API_TOKEN": "production", "VNC_BASIC_AUTH_HASH": "production"}
+        with unittest.mock.patch.dict(os.environ, credentials, clear=True):
+            self.assertEqual(_test_subprocess_env(config()), {})
 
 
 class TestCallBridgeApi(unittest.TestCase):
