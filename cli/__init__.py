@@ -49,7 +49,8 @@ def check_api_token_is_long_enough() -> None:
     """Exit when the droplet's API_TOKEN is short enough to be guessed.
 
     One that is not set is not looked at: whether it is required is checked
-    elsewhere (``required_env``). The message never repeats the value.
+    elsewhere (``required_env``). The message gives neither the value nor its
+    length: what is computed from a secret stays out of the output too.
 
     VNC_SERVER_PASSWORD is left out on purpose: this length is for a token that
     only programs read. A person types that password, on a phone too, and VNC
@@ -58,9 +59,9 @@ def check_api_token_is_long_enough() -> None:
     length = len(env("API_TOKEN", "").strip())
     if 0 < length < MIN_API_TOKEN_LENGTH:
         die(
-            f"API_TOKEN has {length} characters, and anyone can try values against the "
-            f"droplet: use at least {MIN_API_TOKEN_LENGTH} random ones, such as the "
-            "output of `openssl rand -hex 32` — check .env"
+            f"API_TOKEN is shorter than {MIN_API_TOKEN_LENGTH} characters, and anyone can "
+            "try values against the droplet: use a random one, such as the output of "
+            "`openssl rand -hex 32` — check .env"
         )
 
 

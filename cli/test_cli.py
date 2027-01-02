@@ -140,8 +140,8 @@ class TestDeployRefusesAnApiTokenThatCouldBeGuessed(unittest.TestCase):
         # The bridge strips the token, so the spaces do not count.
         goes_on, error = self._run(API_TOKEN=" short-and-easy-to-guess-0123456 ")
         self.assertFalse(goes_on)
-        self.assertIn("API_TOKEN has 31 characters", error)
-        self.assertIn("at least 32", error)
+        self.assertIn("API_TOKEN is shorter than 32 characters", error)
+        self.assertNotIn("31", error)
         self.assertNotIn("short-and-easy", error)
 
 
