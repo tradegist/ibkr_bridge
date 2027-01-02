@@ -62,6 +62,6 @@ class TestVncSnippetGetsTheHash(unittest.TestCase):
              unittest.mock.patch("cli.core.deploy.scp_file", side_effect=scp), \
              contextlib.redirect_stdout(io.StringIO()):
             _deploy_caddy_snippets("1.2.3.4", PROJECT_DIR / "infra" / "caddy")
-        snippet = uploaded["/opt/caddy-shared/domains/ibkr-vnc.caddy"]
+        snippet = uploaded["/opt/caddy-shared/domains/ibkr-vnc.caddy.incoming"]
         self.assertIn("admin $2y$hash", snippet)
         self.assertNotIn("a-password", snippet)
