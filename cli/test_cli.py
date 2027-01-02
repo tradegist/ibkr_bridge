@@ -147,6 +147,11 @@ class TestDeployRefusesAnApiTokenThatCouldBeGuessed(unittest.TestCase):
         self.assertNotIn("short-and-easy", error)
 
 
+# A variable that Compose fills in: ``${NAME}``, ``${NAME:-default}`` or ``$NAME``,
+# in either case. ``$$`` is an escaped dollar sign, not a variable.
+_COMPOSE_VARIABLE = r"(?<!\$)\$\{?([A-Za-z_][A-Za-z0-9_]*)"
+
+
 class TestPreDeployTestsGetNoProductionValue(unittest.TestCase):
     """``sync`` loads ``.env``, then runs the unit and the E2E tests."""
 
@@ -159,7 +164,7 @@ class TestPreDeployTestsGetNoProductionValue(unittest.TestCase):
         names = {
             name
             for file in ("docker-compose.yml", "docker-compose.test.yml")
-            for name in re.findall(r"\$\{([A-Z0-9_]+)", (PROJECT_DIR / file).read_text())
+            for name in re.findall(_COMPOSE_VARIABLE, (PROJECT_DIR / file).read_text())
         }
         self.assertLessEqual({"TWS_USERID", "TWS_PASSWORD", "API_TOKEN"}, names)
         production = dict.fromkeys(names, "production")

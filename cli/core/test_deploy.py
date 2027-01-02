@@ -19,10 +19,13 @@ class TestComputeVncBasicAuthHash(unittest.TestCase):
             return run, os.environ["VNC_BASIC_AUTH_HASH"]
 
     def test_each_guess_costs_more_than_with_the_default_of_htpasswd(self) -> None:
-        """Nothing limits the guesses, and the default cost of 5 allows hundreds a second."""
+        """Nothing limits the guesses, and the default cost of 5 allows hundreds a second.
+
+        14 is the cost of ``caddy hash-password``, which standalone mode uses.
+        """
         run, hash_ = self._run(VNC_SERVER_PASSWORD="a-password")
         command = run.call_args.args[0]
-        self.assertEqual(command, ["htpasswd", "-nBi", "-C", "10", "user"])
+        self.assertEqual(command, ["htpasswd", "-nBi", "-C", "14", "user"])
         self.assertEqual(hash_, "$2y$hash")
 
     def test_password_is_not_an_argument(self) -> None:

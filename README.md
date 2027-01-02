@@ -355,10 +355,10 @@ apt install apache2-utils   # Debian/Ubuntu
 **Windows** — `htpasswd` is not available. Pre-compute the hash in Git Bash or WSL and add it to `.env` before running `make deploy`:
 
 ```bash
-htpasswd -nbB -C 10 admin yourpassword
-# Output: admin:$2y$10$...
+htpasswd -nbB -C 14 admin yourpassword
+# Output: admin:$2y$14$...
 # Copy only the hash part (after "admin:") into .env:
-VNC_BASIC_AUTH_HASH=$2y$10$...
+VNC_BASIC_AUTH_HASH=$2y$14$...
 ```
 
 ### Local development
@@ -648,7 +648,7 @@ make e2e-down     # stop and remove test stack
 - Credentials live in `.env.test` (gitignored). Template: `env_examples/env.test`.
 - `make e2e-run` restarts the `bridge` container to pick up code changes from volume mounts.
 - Test bridge runs on `localhost:15010` with token `test-token`.
-- Gateway startup takes 30–120 seconds (Java + IBKR authentication). The `e2e-up` target waits up to 240 seconds and detects session conflicts (another TWS/Gateway using the same credentials).
+- Gateway startup takes 30–120 seconds (Java + IBKR authentication). The `e2e-up` target waits up to 240 seconds and detects session conflicts (another TWS/Gateway using the same credentials), and stops at once when Docker cannot build or start the stack.
 
 ## TypeScript Types
 
