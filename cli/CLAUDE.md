@@ -104,7 +104,7 @@ Controlled by `DEPLOY_MODE` in `.env.droplet` (required, validated before any de
 
 - **Unit tests follow the `services/` conventions** ([services/CLAUDE.md](../services/CLAUDE.md), "Test File Convention"): colocated with the code (`core/sync.py` → `core/test_sync.py`), `unittest.mock` scoped to the test. `cli` is in pytest's `testpaths`, so `make test` runs them.
 - **Do not name a command module `test_*.py`:** pytest would import it as a test module.
-- **Three test files test files of the repository, not a CLI module**: `test_caddy_config.py` (the headers of each public site block), `test_container_images.py` (every image names a digest, and Dependabot reads every Dockerfile) and `test_container_logs.py` (every service limits its log). They are here because they need the standard library only.
+- **Three test files check files of the repository, not a CLI module**: `test_caddy_config.py` (the headers of each public site block), `test_container_images.py` (every image names a digest, and Dependabot reads every Dockerfile) and `test_container_logs.py` (every service limits its log). They are here because they need the standard library only.
 
 ## Build & Deploy commands
 
