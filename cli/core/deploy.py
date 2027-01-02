@@ -219,11 +219,8 @@ def _deploy_caddy_snippets(droplet_ip: str) -> None:
 # The cost of a guess against the configured user name: the default of
 # htpasswd, 5, allows hundreds a second, and each step doubles the work.
 # 14 is what standalone mode gets from `caddy hash-password` (Caddy 2.11), so
-# the two modes protect the password equally. It does not limit the CPU a
-# stranger can use: for any other user name, Caddy compares the password with
-# a hash of its own (cost 14 too in Caddy 2.11), whatever this number is.
-# Caddy remembers the result for a password, so a right one pays on the first
-# request only.
+# the two modes protect the password equally. Caddy remembers the result for
+# a password, so a right one pays on the first request only.
 _VNC_BCRYPT_COST = 14
 
 
