@@ -38,19 +38,20 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
         self.assertEqual(cmd[:-1], [
             "scp", "-r", "-q", "-i", "/keys/test", "root@1.2.3.4:/opt/test-project/infra/caddy",
         ])
+        self.steps.append("download")
         if self.download_fails:
             raise subprocess.CalledProcessError(1, cmd)
         self._write_snippet(Path(cmd[-1]) / "caddy" / self.deployed_subdir, self.deployed_snippet)
         return subprocess.CompletedProcess(cmd, 0)
 
-    def _sync(self, *services: str) -> None:
+    def _sync(self, *services: str, local_files: bool = False) -> None:
         def scp(local: str | Path, remote: str, ip: str) -> None:
             self.steps.append(f"scp {remote}")
             self.uploaded[remote] = Path(local).read_text()
 
         with unittest.mock.patch("cli.core.sync.subprocess.run", side_effect=self._fake_download), \
              unittest.mock.patch("cli.core.deploy.scp_file", side_effect=scp):
-            self.run_sync(services=list(services))
+            self.run_sync(services=list(services), local_files=local_files)
 
     def _started(self) -> list[str]:
         """Return what follows ``up -d`` in each command that starts containers."""
@@ -62,6 +63,14 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
         self.assertEqual(self._started(), [])
         self.assertEqual(self.uploaded, {_SNIPPET: "app.example.com {\n  # deployed\n}\n"})
         self.assertLess(self.step_index(f"scp {_SNIPPET}"), self.step_index("caddy reload"))
+
+    def test_local_files_are_sent_before_the_snippets_are_read_back(self) -> None:
+        """With LOCAL_FILES=1, the way to put a changed snippet online."""
+        self._sync("caddy", local_files=True)
+        self.assertEqual(self._started(), [])
+        order = [self.step_index(step)
+                 for step in ("rsync", "download", f"scp {_SNIPPET}", "caddy reload")]
+        self.assertEqual(order, sorted(order))
 
     def test_other_services_of_the_command_restart_without_caddy(self) -> None:
         self._sync("proxy", "web")
@@ -97,6 +106,7 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
         for subdir, placeholder in itertools.product(("sites", "domains"), placeholders):
             with self.subTest(subdir=subdir, placeholder=placeholder):
                 self.steps.clear()
+                self.uploaded.clear()
                 self.deployed_subdir = subdir
                 self.deployed_snippet = f"{{$APP_DOMAIN}} {{\n  # {placeholder}\n}}\n"
                 with contextlib.redirect_stderr(io.StringIO()) as stderr, \

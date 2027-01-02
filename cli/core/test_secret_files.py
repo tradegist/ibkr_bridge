@@ -151,17 +151,19 @@ class StartServicesTestCase(SecretFilesTestCase):
             patcher.__enter__()
             self.addCleanup(patcher.__exit__, None, None, None)
 
-    def run_sync(self, services: list[str]) -> None:
+    def run_sync(self, services: list[str], local_files: bool = False) -> None:
         self.record_remote_steps("cli.core.sync")
+        self._record_checks_and_rsync("cli.core.sync")
         sync.run(argparse.Namespace(
-            services=services, local_files=False, build=False, skip_e2e=False,
+            services=services, local_files=local_files, build=False, skip_e2e=False,
             skip_post_check=True,
         ))
 
-    def _record_checks_and_rsync(self) -> None:
+    def _record_checks_and_rsync(self, module: str) -> None:
+        """Replace the checks and the rsync that *module* runs with recorders."""
         for name, step in (("_run_checks", "run checks"), ("_sync_local_files", "rsync")):
             patcher = unittest.mock.patch(
-                f"cli.core.deploy.{name}",
+                f"{module}.{name}",
                 side_effect=lambda *_, step=step, **__: self.steps.append(step),
             )
             patcher.start()
@@ -169,12 +171,12 @@ class StartServicesTestCase(SecretFilesTestCase):
 
     def run_shared_deploy(self) -> None:
         self.record_remote_steps("cli.core.deploy")
-        self._record_checks_and_rsync()
+        self._record_checks_and_rsync("cli.core.deploy")
         deploy.run(argparse.Namespace(skip_post_check=True))
 
     def run_standalone_deploy(self) -> None:
         self.record_remote_steps("cli.core.deploy")
-        self._record_checks_and_rsync()
+        self._record_checks_and_rsync("cli.core.deploy")
 
         def terraform(*args: str, capture: bool = False) -> subprocess.CompletedProcess[str]:
             self.steps.append(f"terraform {args[0]}")

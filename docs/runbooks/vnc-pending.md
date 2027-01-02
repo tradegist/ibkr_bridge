@@ -18,7 +18,10 @@ If you see status `401`, `404`, or `502` instead, this is a different problem â€
 
 ## Quick recovery (try first, ~30 seconds)
 
-The `caddy reload` is graceful so it won't drop in-flight VNC sessions, but it does reset listeners and has empirically unstuck this state:
+The `caddy reload` has empirically unstuck this state. What it does depends on the config:
+
+- **Changed since the last load:** Caddy resets its listeners and closes the open VNC sessions, with every other WebSocket connection through it. In standalone mode this is always the case, because the hash computed below is new each time.
+- **Unchanged** (usual in shared mode): Caddy logs `config is unchanged` and does nothing. Add `--force` to the `caddy reload` line to make it reload all the same, which closes the same connections.
 
 ```sh
 ssh root@<DROPLET_IP> '
