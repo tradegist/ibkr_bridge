@@ -2,6 +2,7 @@ import argparse
 import ipaddress
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -194,11 +195,47 @@ def _validate_site_snippet_routes(content: str, snippet_name: str, prefixes: lis
                 f"must be namespaced under a project prefix to avoid collisions.")
 
 
+# Exit statuses of the command below. ssh itself uses 255, and a shell 1, 2 and 126 up.
+_SNIPPETS_REFUSED = 10
+_CADDY_NOT_RUNNING = 11
+
+
+def _install_snippets_command(paths: list[str]) -> str:
+    """Return the shell command that puts ``<path>.incoming`` in place of each path.
+
+    Caddy reads all the snippets or none: one that it refuses would stop it from
+    starting again, with the domains of every project on the droplet. So when a
+    running Caddy refuses the new ones, the command puts the former ones back.
+    Without a running Caddy it keeps the new ones: the former ones can be what
+    stopped it. It is one command, so a lost connection cannot stop it halfway.
+    """
+    files = " ".join(shlex.quote(path) for path in paths)
+    return f"""set -e
+for f in {files}; do
+  rm -f "$f.previous"
+  if [ -e "$f" ]; then cp -p "$f" "$f.previous"; fi
+done
+for f in {files}; do mv -f "$f.incoming" "$f"; done
+caddy=$(docker ps --filter label=com.docker.compose.service=caddy --filter status=running \
+  --format '{{{{.Names}}}}' | head -1)
+status=0
+if [ -z "$caddy" ]; then
+  status={_CADDY_NOT_RUNNING}
+elif ! docker exec "$caddy" caddy reload --config /etc/caddy/Caddyfile; then
+  status={_SNIPPETS_REFUSED}
+  for f in {files}; do
+    if [ -e "$f.previous" ]; then mv -f "$f.previous" "$f"; else rm -f "$f"; fi
+  done
+fi
+for f in {files}; do rm -f "$f.previous"; done
+exit $status"""
+
+
 def _deploy_caddy_snippets(droplet_ip: str, caddy_dir: Path) -> None:
     """Copy the Caddy snippets of *caddy_dir* to /opt/caddy-shared/ and reload Caddy."""
     cfg = config()
     _compute_vnc_basic_auth_hash()  # Sets the login that the VNC snippet needs in os.environ.
-    deployed = False
+    remote_paths: list[str] = []
 
     ssh_cmd(droplet_ip,
             "mkdir -p " + " ".join(f"/opt/caddy-shared/{subdir}" for subdir in _SNIPPET_DIRS))
@@ -217,19 +254,30 @@ def _deploy_caddy_snippets(droplet_ip: str, caddy_dir: Path) -> None:
             ) as tmp:
                 tmp.write(templated)
                 tmp_path = tmp.name
+            remote_path = f"/opt/caddy-shared/{subdir}/{snippet.name}"
             try:
-                scp_file(tmp_path, f"/opt/caddy-shared/{subdir}/{snippet.name}", droplet_ip)
+                # Caddy imports *.caddy only: it does not read this name.
+                scp_file(tmp_path, f"{remote_path}.incoming", droplet_ip)
             finally:
                 os.unlink(tmp_path)
-            deployed = True
-            print(f"  Deployed snippet: {subdir}/{snippet.name}")
+            remote_paths.append(remote_path)
+            print(f"  Sent snippet: {subdir}/{snippet.name}")
 
-    if deployed:
-        print("Reloading Caddy configuration...")
-        ssh_cmd(droplet_ip,
-                "docker exec "
-                "$(docker ps --filter label=com.docker.compose.service=caddy --format '{{.Names}}' | head -1) "
-                "caddy reload --config /etc/caddy/Caddyfile")
+    if not remote_paths:
+        return
+    print("Putting the snippets in place and reloading Caddy...")
+    try:
+        ssh_cmd(droplet_ip, _install_snippets_command(remote_paths))
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == _SNIPPETS_REFUSED:
+            die("Caddy did not accept its configuration with the new snippets (error above). "
+                "The former snippets are back in place, and Caddy still runs with its former "
+                "configuration: no new value is applied. If the error names a value of .env, "
+                "correct it and run this command again.")
+        if exc.returncode == _CADDY_NOT_RUNNING:
+            die("No Caddy container is running on the droplet. The new snippets are in place, "
+                "but nothing has checked them: start the host project's Caddy and read its logs.")
+        raise
 
 
 # The cost of a guess against the configured user name: the default of

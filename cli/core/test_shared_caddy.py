@@ -5,13 +5,21 @@ import io
 import itertools
 import os
 import subprocess
+import tempfile
+import unittest
 import unittest.mock
 from pathlib import Path
 
 from cli.core import config
+from cli.core.deploy import (
+    _CADDY_NOT_RUNNING,
+    _SNIPPETS_REFUSED,
+    _install_snippets_command,
+)
 from cli.core.test_secret_files import StartServicesTestCase
 
-_SNIPPET = "/opt/caddy-shared/domains/app.caddy"
+# Not the name that Caddy reads: see TestInstallSnippetsCommand.
+_SENT_SNIPPET = "/opt/caddy-shared/domains/app.caddy.incoming"
 
 
 class TestSyncCaddyInSharedMode(StartServicesTestCase):
@@ -61,15 +69,15 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
         """Without a service name, ``docker compose up`` would recreate them all."""
         self._sync("caddy")
         self.assertEqual(self._started(), [])
-        self.assertEqual(self.uploaded, {_SNIPPET: "app.example.com {\n  # deployed\n}\n"})
-        self.assertLess(self.step_index(f"scp {_SNIPPET}"), self.step_index("caddy reload"))
+        self.assertEqual(self.uploaded, {_SENT_SNIPPET: "app.example.com {\n  # deployed\n}\n"})
+        self.assertLess(self.step_index(f"scp {_SENT_SNIPPET}"), self.step_index("caddy reload"))
 
     def test_local_files_are_sent_before_the_snippets_are_read_back(self) -> None:
         """With LOCAL_FILES=1, the way to put a changed snippet online."""
         self._sync("caddy", local_files=True)
         self.assertEqual(self._started(), [])
         order = [self.step_index(step)
-                 for step in ("rsync", "download", f"scp {_SNIPPET}", "caddy reload")]
+                 for step in ("rsync", "download", f"scp {_SENT_SNIPPET}", "caddy reload")]
         self.assertEqual(order, sorted(order))
 
     def test_other_services_of_the_command_restart_without_caddy(self) -> None:
@@ -120,6 +128,24 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
                 self.assertEqual(self.uploaded, {})
                 self.assertFalse([step for step in self.steps if "caddy reload" in step])
 
+    def test_each_failure_of_the_reload_says_which_snippets_are_in_place(self) -> None:
+        for status, message in (
+            (_SNIPPETS_REFUSED, "The former snippets are back in place"),
+            (_CADDY_NOT_RUNNING, "The new snippets are in place, but nothing has checked them"),
+        ):
+            with self.subTest(status=status), \
+                 unittest.mock.patch("cli.core.deploy._install_snippets_command",
+                                     side_effect=subprocess.CalledProcessError(status, "ssh")), \
+                 contextlib.redirect_stderr(io.StringIO()) as stderr, \
+                 self.assertRaises(SystemExit):
+                self._sync("caddy")
+            self.assertIn(message, stderr.getvalue())
+
+    def test_lost_connection_is_not_taken_for_an_answer_of_caddy(self) -> None:
+        self.failing_step = "caddy reload"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._sync("caddy")
+
     def _sync_warnings(self) -> str:
         """Sync Caddy with a local snippet that reads an allow-list; return stderr."""
         self._write_snippet(
@@ -138,7 +164,7 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
         self.assertIn("make sync LOCAL_FILES=1 S=caddy", warnings)
         self.assertNotIn("203.0.113.7", warnings)
         # The values that the deployed snippet does read are applied all the same.
-        self.assertEqual(self.uploaded, {_SNIPPET: "app.example.com {\n  # deployed\n}\n"})
+        self.assertEqual(self.uploaded, {_SENT_SNIPPET: "app.example.com {\n  # deployed\n}\n"})
 
     def test_no_warning_when_every_value_is_applied(self) -> None:
         with self.subTest("not set"):
@@ -147,9 +173,67 @@ class TestSyncCaddyInSharedMode(StartServicesTestCase):
             os.environ["APP_ALLOWED_IPS"] = "203.0.113.7"
             self.deployed_snippet = "{$APP_DOMAIN} {\n  allow {$APP_ALLOWED_IPS}\n}\n"
             self.assertEqual(self._sync_warnings(), "")
-            self.assertIn("allow 203.0.113.7", self.uploaded[_SNIPPET])
+            self.assertIn("allow 203.0.113.7", self.uploaded[_SENT_SNIPPET])
 
     def test_deploy_sends_the_local_snippets(self) -> None:
         self.run_shared_deploy()
-        self.assertIn(_SNIPPET, self.copies)
+        self.assertIn(_SENT_SNIPPET, self.copies)
         self.assertLess(self.step_index(" up -d"), self.step_index("caddy reload"))
+
+
+class TestInstallSnippetsCommand(unittest.TestCase):
+    """Runs the real command in a shell, with a stand-in for ``docker``."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.snippets = self.root / "caddy shared"  # A space: the paths must be quoted.
+        self.snippets.mkdir()
+        self.existing = self.snippets / "existing.caddy"
+        self.existing.write_text("former")
+        self.added = self.snippets / "added.caddy"
+        for path in (self.existing, self.added):
+            path.with_name(f"{path.name}.incoming").write_text("new")
+        docker = self.root / "bin" / "docker"
+        docker.parent.mkdir()
+        docker.write_text(
+            '#!/bin/sh\n'
+            'if [ "$1" = ps ]; then echo "$CADDY_NAME"; exit 0; fi\n'
+            'echo "$@" > "$RELOADED_WITH"\n'
+            'cat "$SNIPPETS"/*.caddy >> "$RELOADED_WITH"\n'
+            'exit "$RELOAD_STATUS"\n'
+        )
+        docker.chmod(0o755)
+
+    def _install(self, caddy_name: str = "host-caddy-1", reload_status: int = 0) -> int:
+        command = _install_snippets_command([str(self.existing), str(self.added)])
+        return subprocess.run(["sh", "-c", command], check=False, env={
+            "PATH": f"{self.root / 'bin'}:/usr/bin:/bin",
+            "CADDY_NAME": caddy_name,
+            "RELOAD_STATUS": str(reload_status),
+            "RELOADED_WITH": str(self.root / "reloaded"),
+            "SNIPPETS": str(self.snippets),
+        }).returncode
+
+    def _in_place(self) -> dict[str, str]:
+        return {path.name: path.read_text() for path in self.snippets.iterdir()}
+
+    def test_accepted_snippets_stay(self) -> None:
+        self.assertEqual(self._install(), 0)
+        self.assertEqual(self._in_place(), {"existing.caddy": "new", "added.caddy": "new"})
+        # Caddy was asked about the new files, in the container that was found.
+        self.assertEqual(
+            (self.root / "reloaded").read_text(),
+            "exec host-caddy-1 caddy reload --config /etc/caddy/Caddyfile\nnewnew",
+        )
+
+    def test_refused_snippets_are_undone(self) -> None:
+        """Left there, they would stop Caddy from starting again, for every project."""
+        self.assertEqual(self._install(reload_status=1), _SNIPPETS_REFUSED)
+        self.assertEqual(self._in_place(), {"existing.caddy": "former"})
+
+    def test_without_a_running_caddy_the_new_snippets_stay(self) -> None:
+        """The former ones can be what stopped it: putting them back would block the repair."""
+        self.assertEqual(self._install(caddy_name=""), _CADDY_NOT_RUNNING)
+        self.assertEqual(self._in_place(), {"existing.caddy": "new", "added.caddy": "new"})
