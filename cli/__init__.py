@@ -40,8 +40,33 @@ def _droplet_size() -> str:
         return "s-8vcpu-16gb"
 
 
+# Nothing limits the guesses against a bearer route, and this token places
+# orders. `openssl rand -hex 16` gives 32 characters.
+MIN_API_TOKEN_LENGTH = 32
+
+
+def check_api_token_is_long_enough() -> None:
+    """Exit when the droplet's API_TOKEN is short enough to be guessed.
+
+    One that is not set is not looked at: whether it is required is checked
+    elsewhere (``required_env``). The message never repeats the value.
+
+    VNC_SERVER_PASSWORD is left out on purpose: this length is for a token that
+    only programs read. A person types that password, on a phone too, and VNC
+    itself uses its first 8 characters only.
+    """
+    length = len(env("API_TOKEN", "").strip())
+    if 0 < length < MIN_API_TOKEN_LENGTH:
+        die(
+            f"API_TOKEN has {length} characters, and anyone can try values against the "
+            f"droplet: use at least {MIN_API_TOKEN_LENGTH} random ones, such as the "
+            "output of `openssl rand -hex 32` — check .env"
+        )
+
+
 def _pre_sync_hook() -> list[str]:
     """Validate env vars before sync; return warnings that must not block it."""
+    check_api_token_is_long_enough()
     return []
 
 

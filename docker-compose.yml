@@ -1,5 +1,18 @@
 name: ibkr-bridge
 
+# Docker's default log driver keeps every line a container writes, and a request
+# from anyone writes one: without a limit the logs fill the disk. Five files of
+# 10 MB for each service, at most 300 MB for the six. The same for the two
+# third-party images (ib-gateway, novnc). Several files, not one, because
+# monitor-gateway reads the last lines of ib-gateway's log after it exits to
+# recognise a 2FA timeout, and they must outlive a rotation. The driver is named
+# because these options are its own, and a machine can have another default.
+x-log-limits: &log-limits
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   ib-gateway:
     # Pinned to IBKR's *stable* channel (tag + multi-arch index digest — the
@@ -9,6 +22,7 @@ services:
     # Excluded from Dependabot for that reason — bump manually.
     image: ghcr.io/gnzsnz/ib-gateway:10.50.1e@sha256:e340626b5569d476bb96f891b5435ec9b9da517afd1e03c71e73fc50188477b1
     restart: unless-stopped
+    logging: *log-limits
     healthcheck:
       # Two-part probe that runs every 15s after a 90s grace period.
       #
@@ -57,6 +71,7 @@ services:
   novnc:
     image: theasp/novnc@sha256:4b03f7edd1b1bcae314cf4d6612c4ec4ef096847ea28e994c5e61c60035337b4
     restart: always
+    logging: *log-limits
     depends_on:
       ib-gateway:
         # Not service_healthy: ib-gateway is unhealthy while waiting for the
@@ -104,8 +119,12 @@ services:
       ["websockify", "--web", "/usr/share/novnc", "8080", "ib-gateway:5900"]
 
   caddy:
-    image: caddy:2-alpine
+    # The full version and the digest of the image: a tag such as `2-alpine`
+    # moves, and a machine keeps the image it once pulled under it. Dependabot
+    # proposes each new version.
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: always
+    logging: *log-limits
     depends_on:
       - novnc
     ports:
@@ -133,6 +152,7 @@ services:
       context: .
       dockerfile: services/bridge/Dockerfile
     restart: always
+    logging: *log-limits
     # Run under an init process so SIGTERM reaches Python even before
     # main.py has installed its signal handler (graceful shutdown).
     init: true
@@ -155,6 +175,7 @@ services:
   gateway-controller:
     build: ./infra/gateway-controller
     restart: always
+    logging: *log-limits
     init: true
     environment:
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-ibkr-bridge}
@@ -170,6 +191,7 @@ services:
   autoheal:
     image: willfarrell/autoheal@sha256:12caeae0c759b717a0971e6de459c1d621b5310dc7b8004e4e8de7b95b96e1e5
     restart: always
+    logging: *log-limits
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:

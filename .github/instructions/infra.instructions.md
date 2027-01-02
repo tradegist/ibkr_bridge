@@ -37,6 +37,22 @@ Shared projects deploy snippets to `/opt/caddy-shared/` on the droplet (not into
 
 During shared deploy, snippet files are **templated** — all `{$VAR}` placeholders are replaced with literal env var values from the shared project's `.env` before Caddy reads it. This avoids requiring the host Caddy container to have the shared project's env vars.
 
+## Headers of every public site block (MANDATORY)
+
+Each site block of this project (`{$SITE_DOMAIN}` in `Caddyfile`, `{$VNC_DOMAIN}` in `domains/ibkr-vnc.caddy`) starts with these two directives, and a new one needs them too:
+
+```
+header Strict-Transport-Security "max-age=31536000"
+header -Server
+```
+
+- **Two directives, never one `header { … }` block.** A deletion waits until the answer is written, and it makes the whole block wait: an error that Caddy answers itself (a 502 when the bridge is down) would go out without the first header.
+- **No `includeSubDomains`, no `preload`**: other projects can be served under the parent domain.
+- `-Server` removes what the services send (`Python/3.x aiohttp/x`). An answer that Caddy writes itself (a 502, the 401 of the basic auth) still says `Server: Caddy`, without a version.
+- **Shared mode:** the VNC block takes its headers along with its snippet, but the `{$SITE_DOMAIN}` block belongs to the host project, which has to add the two lines itself. Never add them to `sites/*.caddy`: they would cover this project's routes only. Blocks that other projects put in `shared-domains/` are theirs.
+
+`cli/test_caddy_config.py` checks the two blocks, and fails on a site block it does not know.
+
 ## Critical invariant: keep `route_prefixes` in sync
 
 **When adding a new route under a new prefix (`infra/caddy/sites/*.caddy`), always update `route_prefixes` in `cli/__init__.py` in the same commit.** The CLI's `_validate_site_snippet_routes` checks every `handle` directive against `route_prefixes` during shared deploy — if a new snippet's prefix isn't listed, shared deployments abort.

@@ -1,5 +1,7 @@
 """Tests for the project-specific CLI helpers in ``cli/__init__.py``."""
 
+import contextlib
+import io
 import os
 import subprocess
 import tempfile
@@ -8,6 +10,7 @@ import unittest.mock
 from pathlib import Path
 
 from cli import PROJECT_DIR, call_bridge_api, get_cli_env
+from cli.core import pre_sync_checks
 
 
 class TestGetCliEnv(unittest.TestCase):
@@ -107,6 +110,39 @@ class TestMakefileResolveEnv(unittest.TestCase):
     def test_empty_bridge_env_is_ignored(self) -> None:
         result = self._resolve(BRIDGE_ENV="", CLI_ENV="local")
         self.assertEqual((result.returncode, result.stdout), (0, "env=local\n"), result.stderr)
+
+
+class TestDeployRefusesAnApiTokenThatCouldBeGuessed(unittest.TestCase):
+    """Nothing slows down whoever tries tokens against the droplet, and one places orders."""
+
+    def _run(self, **env_vars: str) -> tuple[bool, str]:
+        """Run the checks ``sync`` and ``deploy`` start with.
+
+        Returns whether the command would go on, and what was printed as an error.
+        """
+        goes_on = False
+        stderr = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, env_vars, clear=True), \
+             contextlib.redirect_stderr(stderr), \
+             contextlib.suppress(SystemExit), pre_sync_checks():
+            goes_on = True
+        return goes_on, stderr.getvalue()
+
+    def test_long_token_passes(self) -> None:
+        self.assertEqual(self._run(API_TOKEN="0123456789abcdef" * 2), (True, ""))
+
+    def test_token_that_is_not_set_is_not_looked_at(self) -> None:
+        """Whether it is required is checked elsewhere (``required_env``)."""
+        self.assertEqual(self._run(), (True, ""))
+        self.assertEqual(self._run(API_TOKEN=" "), (True, ""))
+
+    def test_short_token_stops_the_command_and_is_not_repeated(self) -> None:
+        # The bridge strips the token, so the spaces do not count.
+        goes_on, error = self._run(API_TOKEN=" short-and-easy-to-guess-0123456 ")
+        self.assertFalse(goes_on)
+        self.assertIn("API_TOKEN has 31 characters", error)
+        self.assertIn("at least 32", error)
+        self.assertNotIn("short-and-easy", error)
 
 
 class TestCallBridgeApi(unittest.TestCase):

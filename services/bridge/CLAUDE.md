@@ -6,7 +6,7 @@ For test conventions and the model-layout rule, see [services/CLAUDE.md](../CLAU
 
 ## Auth Pattern
 
-- API endpoints under `/ibkr/*` require `Authorization: Bearer <API_TOKEN>` (HMAC-safe comparison via `hmac.compare_digest`).
+- API endpoints under `/ibkr/*` require `Authorization: Bearer <API_TOKEN>` (HMAC-safe comparison via `hmac.compare_digest`, on bytes: see `_encode_header`).
 - **All authenticated routes must use the `AUTH_PREFIX` constant** (from `bridge_routes.constants`) when registering with the router. The auth middleware uses the same constant to decide which requests require a token — hardcoding the path in either place causes them to drift.
 - `AUTH_PREFIX` is currently `"/ibkr"`. The validation pattern is `path.startswith(f"{prefix}/")`, so a single `/ibkr` prefix covers `/ibkr/order`, `/ibkr/trades`, `/ibkr/ws/events`, etc.
 - `/health` is unauthenticated — used for monitoring and load-balancer checks.

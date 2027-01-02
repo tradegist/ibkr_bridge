@@ -402,11 +402,11 @@ Configuration is split into two files to separate container config from CLI-only
 | ----------------------- | ----------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TWS_USERID`            | Yes         | —                       | IBKR username                                                                                                                                                                                                                                                                                                                                                                          |
 | `TWS_PASSWORD`          | Yes         | —                       | IBKR password                                                                                                                                                                                                                                                                                                                                                                          |
-| `VNC_SERVER_PASSWORD`   | Yes         | —                       | Password for VNC access to the Gateway GUI                                                                                                                                                                                                                                                                                                                                             |
+| `VNC_SERVER_PASSWORD`   | Yes         | —                       | Password for VNC access to the Gateway GUI, and of the VNC domain's basic auth. Use a long random one: VNC itself uses its first 8 characters only                                                                                                                                                                                                                                     |
 | `TRADING_MODE`          | No          | `paper`                 | `paper` or `live`                                                                                                                                                                                                                                                                                                                                                                      |
 | `VNC_DOMAIN`            | Yes         | —                       | Domain for VNC access (e.g. `vnc.example.com`)                                                                                                                                                                                                                                                                                                                                         |
 | `SITE_DOMAIN`           | Yes         | —                       | Domain for the REST API (e.g. `trade.example.com`)                                                                                                                                                                                                                                                                                                                                     |
-| `API_TOKEN`             | Yes         | —                       | Bearer token for `/ibkr/*` endpoints (`openssl rand -hex 32`)                                                                                                                                                                                                                                                                                                                          |
+| `API_TOKEN`             | Yes         | —                       | Bearer token for `/ibkr/*` endpoints (`openssl rand -hex 32`). `make sync` and `make deploy` refuse one under 32 characters                                                                                                                                                                                                                                                            |
 | `JAVA_HEAP_SIZE`        | No          | `768`                   | IB Gateway Java heap in MB. Determines auto-selected droplet size.                                                                                                                                                                                                                                                                                                                     |
 | `TIME_ZONE`             | No          | `America/New_York`      | Timezone (tz database format)                                                                                                                                                                                                                                                                                                                                                          |
 | `AUTO_RESTART_TIME`     | No          | `11:30 PM`              | Daily IB Gateway restart time (`HH:MM AM/PM`, in `TIME_ZONE`). Daily restarts reuse the session (no 2FA), but the first restart after Sunday 01:00 ET each week needs a full login with a 2FA approval — pick a time you can approve it on Sunday, outside your trading hours. Changing it recreates the `ib-gateway` container (2FA on deploy).                                       |
@@ -467,6 +467,10 @@ Two domain names are **required**. Caddy uses them to automatically provision TL
    VNC_DOMAIN=vnc.example.com
    ```
 3. Start the stack — Caddy will automatically obtain and renew the certificates.
+
+Caddy answers with `Strict-Transport-Security: max-age=31536000` for both hosts (not for their subdomains): after a first visit, a browser refuses plain HTTP for them for a year. It also removes the `Server` header of the services' answers.
+
+In shared mode the host project's Caddy answers. The VNC domain keeps both settings, which are part of the snippet that `make deploy` copies. `SITE_DOMAIN` is a site block of the host project: add the two `header` lines of `infra/caddy/Caddyfile` there by hand, if it does not have them. The domains of other projects on the same Caddy are not covered.
 
 ## Droplet Sizing
 
@@ -543,6 +547,10 @@ make lint                              # run ruff linter + format the Markdown f
 make logs                              # stream service logs (droplet)
 make logs S=bridge ENV=local           # stream local bridge logs
 ```
+
+### Log size
+
+Each container keeps at most five log files of 10 MB (`x-log-limits` in `docker-compose.yml`), so the logs reach back only that far and cannot fill the disk. A limit applies when a container is created: from the next deploy.
 
 ### Which service to sync
 
@@ -719,7 +727,7 @@ event = TypeAdapter(WsEnvelope).validate_python(data)
 ├── services/
 │   ├── shared/                    # Reserved for cross-project types (no models yet)
 │   └── bridge/
-│       ├── Dockerfile             # Python 3.11-slim
+│       ├── Dockerfile             # Python 3.11 (slim)
 │       ├── requirements.txt       # ib_async, aiohttp, httpx, pydantic
 │       ├── main.py                # Entrypoint (IB connection + HTTP server)
 │       ├── bridge_models.py       # Pydantic models (request/response types)
@@ -780,9 +788,12 @@ event = TypeAdapter(WsEnvelope).validate_python(data)
 ## Security
 
 - Firewall restricts SSH (22) to the deployer's IP only
-- HTTP/HTTPS open (Caddy auto-redirects HTTP → HTTPS)
+- HTTP/HTTPS open (Caddy auto-redirects HTTP → HTTPS, and tells browsers to use HTTPS only for a year: `Strict-Transport-Security`)
 - All `/ibkr/*` endpoints except `/ibkr/health` require a Bearer token (HMAC-safe comparison)
 - Empty `API_TOKEN` returns HTTP 500 (prevents `hmac.compare_digest("", "")` bypass)
+- `make sync` and `make deploy` refuse an `API_TOKEN` under 32 characters. Nothing limits the number of guesses, on the API or on the VNC domain
+- The answers of the services do not say what runs them (no `Server` header through Caddy)
+- Every container's log has a size limit, and every image is named by its digest
 - The VNC domain is behind HTTP Basic Auth, and the VNC session itself is password-protected (`VNC_SERVER_PASSWORD` for both)
 - No credentials stored in the repository
 
