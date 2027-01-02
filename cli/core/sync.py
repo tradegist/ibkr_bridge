@@ -24,7 +24,11 @@ from cli.core import (
     ssh_key_path,
 )
 from cli.core.sanity_check import post_deploy_sanity_check
-from cli.core.secret_files import check_droplet_secret_files, push_secret_files
+from cli.core.secret_files import (
+    check_droplet_secret_files,
+    push_env_file,
+    push_secret_files,
+)
 
 
 def _test_subprocess_env(cfg: CoreConfig) -> dict[str, str]:
@@ -269,7 +273,7 @@ def _sync(args, cfg, droplet_ip):
     compose_files = f"-f docker-compose.yml {overlays}"
 
     print("Pushing .env to droplet...")
-    scp_file(cfg.project_dir / ".env", f"{cfg.remote_dir}/.env", droplet_ip)
+    push_env_file(droplet_ip)
 
     push_secret_files(droplet_ip)
 

@@ -15,7 +15,7 @@ Any change to `cli/core/deploy.py`, `cli/core/destroy.py`, or `cli/core/sync.py`
 
 Configuration is split into four env files to separate concerns:
 
-- **`.env`** — Server/runtime config that the bridge container reads: `TWS_USERID`, `TWS_PASSWORD`, `API_TOKEN`, `VNC_SERVER_PASSWORD`, `SITE_DOMAIN`, `VNC_DOMAIN`, `JAVA_HEAP_SIZE`, `TRADING_MODE`, plus `SHARED_NETWORK` when shared-mode (kept here so a manual `docker compose up` on the droplet finds it). **Pushed to the droplet** by `make sync` / `make deploy` via `scp`.
+- **`.env`** — Server/runtime config that the bridge container reads: `TWS_USERID`, `TWS_PASSWORD`, `API_TOKEN`, `VNC_SERVER_PASSWORD`, `SITE_DOMAIN`, `VNC_DOMAIN`, `JAVA_HEAP_SIZE`, `TRADING_MODE`, plus `SHARED_NETWORK` when shared-mode (kept here so a manual `docker compose up` on the droplet finds it). **Pushed to the droplet** by `make sync` / `make deploy` / `make resume` via `scp`, always with `push_env_file()`, which first makes the droplet's file readable by root only (mode `600`).
 - **`.env.droplet`** — CLI-only deployment config, **never pushed** to the droplet (excluded from rsync, never `scp`'d). Holds `DEPLOY_MODE`, `DO_API_TOKEN`, `DROPLET_IP`, `SSH_KEY`, `DROPLET_SIZE`, `DEFAULT_CLI_ENV`. Only read by `cli/` and the Makefile. `DEPLOY_MODE` _may_ also be set in `.env` (CLI loads both into `os.environ`, see `cli/core/__init__.py::deploy_mode`), but the templated home is `.env.droplet`.
 - **`.env.local`** — Everything the local stack reads: none of the other files reaches it. Never pushed. See "Local development" below.
 - **`.env.test`** — E2E test config (paper-account TWS credentials). Used only in `docker-compose.test.yml`.
