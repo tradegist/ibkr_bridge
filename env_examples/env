@@ -1,6 +1,8 @@
 # ── IB Gateway ─────────────────────────────────────────────────────
 TWS_USERID=
 TWS_PASSWORD=
+# Password of the VNC session and of the VNC domain's basic auth. Anyone can try
+# values: use a long random one. VNC itself uses its first 8 characters only.
 VNC_SERVER_PASSWORD=
 TRADING_MODE=paper
 
@@ -18,7 +20,8 @@ VNC_DOMAIN=vnc.example.com
 SITE_DOMAIN=trade.example.com
 
 # ── API Authentication ─────────────────────────────────────────────
-# Bearer token for /ibkr/* endpoints (generate with: openssl rand -hex 32)
+# Bearer token for /ibkr/* endpoints (generate with: openssl rand -hex 32).
+# `make sync` and `make deploy` refuse one under 32 characters.
 API_TOKEN=
 
 # ── WebSocket Event Streaming ──────────────────────────────────────

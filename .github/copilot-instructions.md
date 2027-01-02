@@ -35,10 +35,11 @@ This project (`ibkr_bridge`) and its sibling `relayport` share the same CLI depl
 - **`.env`, `.env.droplet`, `.env.local`, `.env.test`, `*.tfvars` are gitignored.** Use `env_examples/` templates with placeholders.
 - **Terraform state is gitignored** — `terraform.tfstate` contains SSH keys and IPs.
 - **Auth middleware must reject empty `API_TOKEN`.** `hmac.compare_digest("", "")` returns `True`, so empty `API_TOKEN` silently disables auth. Check `if not api_token: return HTTP 500` **before** `compare_digest`. Do not rely on `required_env` here: that validation is CLI/deploy-path specific (for example, standalone deploy), not a universal guarantee across all sync/shared flows.
+- **Compare tokens as bytes, made with `encode("utf-8", "surrogatepass")`.** `hmac.compare_digest` raises for text with a character outside ASCII, which a header can hold, and a plain `.encode()` raises for a header with a byte that is not UTF-8, which aiohttp turns into a character that it refuses. Either one turns a wrong token into a 500 with a traceback. See `_encode_header` in `bridge_routes/middlewares.py`.
 
 ## Type Safety (MANDATORY)
 
-- **Python >= 3.11.** Uses `X | None` natively (no `from __future__ import annotations`). Docker uses `python:3.11-slim`.
+- **Python >= 3.11.** Uses `X | None` natively (no `from __future__ import annotations`). Docker uses Python 3.11, named by its full version and digest.
 - **Run `make typecheck`, `make test`, and `make lint` after every code change.** Non-negotiable before deploying. mypy + ruff + pytest must all pass. `make typecheck` also runs `tsc --noEmit` on `types/typescript/`.
 - **Run E2E tests after modifying any E2E test OR infrastructure file** (`docker-compose*.yml`, `Dockerfile`, `Caddyfile`, anything under `infra/`). Workflow: `make e2e-up` (waits up to 240s) → `make e2e-run` → fix → repeat → `make e2e-down` only after pass.
 - **Every Python file must be covered by `make typecheck`.** New module → add to the mypy invocation in the Makefile.
@@ -89,14 +90,16 @@ This project (`ibkr_bridge`) and its sibling `relayport` share the same CLI depl
 
 ## Docker Image Version Bumps
 
+**Every image is named by its digest**, in each `image:` of a compose file and each `FROM` of a Dockerfile, with its full version when it has one (`caddy:2.11.9-alpine@sha256:…`). A tag such as `2-alpine` or `3.11-slim` moves, and a machine keeps the image it once pulled under it. Read the digest of the multi-platform image from the registry (`docker buildx imagetools inspect <image>:<tag>`), never from memory. A new Dockerfile needs its directory in `.github/dependabot.yml`. `cli/test_container_images.py` checks both.
+
 | Image                       | Risk         | When to merge                                                                                                                                                                                          |
 | --------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ghcr.io/gnzsnz/ib-gateway` | **CRITICAL** | Excluded from Dependabot — bump manually, tag + digest, `ibgateway-stable@X` releases only. Manual review + E2E required. Check upstream changelog against autorestart file, IBC version, port config. |
-| `python:3.11-slim`          | **Medium**   | Patch within 3.11 safe. Never minor bump without `make test`, `make typecheck`, `make e2e`.                                                                                                            |
-| `caddy:2-alpine`            | **Medium**   | Minor/patch within 2.x generally safe — scan changelog for directive changes.                                                                                                                          |
+| `python:3.11.X-slim`        | **Medium**   | Patch within 3.11 safe. Never minor bump without `make test`, `make typecheck`, `make e2e`.                                                                                                            |
+| `caddy:2.X.Y-alpine`        | **Medium**   | Minor/patch within 2.x generally safe — scan changelog for directive changes.                                                                                                                          |
 | `theasp/novnc`              | **Medium**   | SHA digest bumps generally safe. Verify RFB banner health check still passes.                                                                                                                          |
-| `docker:XX-cli`             | **Medium**   | `monitor-gateway.sh` uses `{{.Actor.ID}}` (Docker 29+). Patch/minor safe; major needs Docker events API check.                                                                                         |
-| `alpine:3.XX`               | **Low**      | Minor/patch safe. Major requires verifying `apk add` packages resolve.                                                                                                                                 |
+| `docker:XX.Y.Z-cli`         | **Medium**   | `monitor-gateway.sh` uses `{{.Actor.ID}}` (Docker 29+). Patch/minor safe; major needs Docker events API check.                                                                                         |
+| `alpine:3.XX.Y`             | **Low**      | Minor/patch safe. Major requires verifying `apk add` packages resolve.                                                                                                                                 |
 | `willfarrell/autoheal`      | **Low**      | SHA digest bumps safe to auto-merge.                                                                                                                                                                   |
 
 **Rule:** **Low** merges without manual testing. **Medium** requires changelog review. **CRITICAL** requires manual E2E.

@@ -50,6 +50,7 @@ Templates live in `env_examples/`. `make setup` auto-copies `env_examples/env` �
 
 - **`route_prefixes=["/ibkr"]`** — single prefix, no trailing slash. Validation uses `path.startswith(f"{prefix}/")`, so `/ibkr` covers `/ibkr/order`, `/ibkr/trades`, `/ibkr/ws/events`, etc.
 - **`required_env`** — `DO_API_TOKEN`, `TWS_USERID`, `TWS_PASSWORD`, `VNC_SERVER_PASSWORD`, `API_TOKEN`, `VNC_DOMAIN`, `SITE_DOMAIN`. Currently enforced for standalone deploy when any required var is missing or empty; `sync` and shared deploy do not validate this list.
+- **`pre_sync_hook`** — `check_api_token_is_long_enough()` stops `make sync` and `make deploy` when `API_TOKEN` is set and under 32 characters: nothing limits the guesses against a bearer route, and this token places orders. The message gives neither the value nor its length. A value that is not set is `required_env`'s concern. The local and E2E stacks are not checked. `VNC_SERVER_PASSWORD` is left out on purpose: this length is for a token that only programs read, a person types that password, and VNC itself uses its first 8 characters only. Any other secret that a public route compares belongs in the hook.
 - **`service_map`** — maps CLI aliases to compose service names (`{"gateway": "ib-gateway", "ib-gateway": "ib-gateway", "novnc": "novnc", "vnc": "novnc", "caddy": "caddy", "relay": "bridge", "bridge": "bridge", "controller": "gateway-controller", "gateway-controller": "gateway-controller"}`). Used by `make sync S=<alias>` only: `make logs` passes `S` to Compose as is, so it needs the real service name (`ib-gateway`, not `gateway`). Aliases are intentional ergonomic shortcuts (e.g. `vnc` → `novnc`, `gateway` → `ib-gateway`).
 - **`terraform_vars`** — maps env var names to Terraform variable names for `TF_VAR_*` export.
 
@@ -107,6 +108,7 @@ Controlled by `DEPLOY_MODE` in `.env.droplet` (required, validated before any de
 
 - **Unit tests follow the `services/` conventions** (`services.instructions.md`, "Test File Convention"): colocated with the code (`core/sync.py` → `core/test_sync.py`), `unittest.mock` scoped to the test. `cli` is in pytest's `testpaths`, so `make test` runs them.
 - **Do not name a command module `test_*.py`:** pytest would import it as a test module.
+- **Three test files check files of the repository, not a CLI module**: `test_caddy_config.py` (the headers of each public site block), `test_container_images.py` (every image names a digest, and Dependabot reads every Dockerfile) and `test_container_logs.py` (every service limits its log). They are here because they need the standard library only.
 
 ## Build & Deploy commands
 
@@ -150,6 +152,7 @@ python3 -m cli order -5 TSLA LMT 250.00
 
 - **Every command that starts services on the droplet names its compose files (MANDATORY)**, `-f docker-compose.yml` even when there is no overlay. Left out, Compose takes them from a `COMPOSE_FILE` line of the droplet's `.env`, which could start the services with `docker-compose.local.yml`. `cli/core/test_compose_files.py` checks `sync`, both deploys, `resume` and `compose_invocation()`: add a new such command there. `cli/test_makefile.py` checks every Compose command of the Makefile (`make gateway`, `make logs`).
 - **Never use `env_file:` in service definitions.** Always declare each env var explicitly in the `environment:` block with `${VAR}` interpolation. Prevents `.env` from leaking across compose override files.
+- **Every service limits its log (MANDATORY)**: `logging: *log-limits` in `docker-compose.yml`, five files of 10 MB. Docker's default keeps every line, and a request from anyone writes one. No other compose file may set or reset `logging`. `cli/test_container_logs.py` checks both.
 - **`.dockerignore` uses an allowlist** (`*` then `!services/bridge/**`). Tests, `__pycache__`, and the Dockerfile itself are re-excluded.
 - The bridge Dockerfile uses directory COPYs (`COPY services/bridge/client/ ./client/`, `COPY services/bridge/bridge_routes/ ./bridge_routes/`) so new files are picked up automatically.
 - **Never nest bind mounts in compose override files.** Docker auto-creates empty host directories to back nested mount points, shadowing real content on restart. Mount at separate paths outside `/app` instead.

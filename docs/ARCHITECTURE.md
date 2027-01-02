@@ -215,7 +215,7 @@ See [cli/CLAUDE.md](../cli/CLAUDE.md) for the full deploy/sync rules and rsync i
 
 ## Authentication
 
-- `/ibkr/*` endpoints require `Authorization: Bearer <API_TOKEN>` (HMAC-safe via `hmac.compare_digest`).
+- `/ibkr/*` endpoints require `Authorization: Bearer <API_TOKEN>` (HMAC-safe via `hmac.compare_digest`, on bytes: a token outside ASCII is a 401).
 - `/health` is unauthenticated — used for monitoring and load-balancer checks.
 - WebSocket: `GET /ibkr/ws/events` uses the same auth (path matches `AUTH_PREFIX`); pass the bearer token in the upgrade request headers.
 

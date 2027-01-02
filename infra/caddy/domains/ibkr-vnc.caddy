@@ -1,4 +1,9 @@
 {$VNC_DOMAIN} {
+    # The same two directives as the site block in ../Caddyfile, which explains
+    # them. They are repeated because they apply to one site block only.
+    header Strict-Transport-Security "max-age=31536000"
+    header -Server
+
     basic_auth {
         {$VNC_BASIC_AUTH_USER} {$VNC_BASIC_AUTH_HASH}
     }
