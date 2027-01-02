@@ -10,7 +10,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from cli import PROJECT_DIR, call_bridge_api, get_cli_env
+from cli import PROJECT_DIR, call_bridge_api, get_cli_env, get_vnc_allowed_ips
 from cli.core import config, pre_sync_checks
 from cli.core.sync import _test_subprocess_env
 
@@ -145,6 +145,56 @@ class TestDeployRefusesAnApiTokenThatCouldBeGuessed(unittest.TestCase):
         self.assertIn("API_TOKEN is shorter than 32 characters", error)
         self.assertNotIn("31", error)
         self.assertNotIn("short-and-easy", error)
+
+
+class TestDeployRefusesAVncAllowListThatCaddyWouldRefuse(unittest.TestCase):
+    """Caddy does not start with an entry it cannot read, and it serves the API too."""
+
+    def _run(self, allowed_ips: str) -> tuple[bool, str]:
+        """Run the checks ``sync`` and ``deploy`` start with.
+
+        Returns whether the command would go on, and what was printed as an error.
+        """
+        goes_on = False
+        stderr = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {"VNC_ALLOWED_IPS": allowed_ips}, clear=True), \
+             contextlib.redirect_stderr(stderr), \
+             contextlib.suppress(SystemExit), pre_sync_checks():
+            goes_on = True
+        return goes_on, stderr.getvalue()
+
+    def test_addresses_and_ranges_of_both_families_pass(self) -> None:
+        allowed_ips = " 203.0.113.7  198.51.100.0/24 2001:db8::1 2001:db8::/32 "
+        self.assertEqual(self._run(allowed_ips), (True, ""))
+
+    def test_ranges_of_every_address_pass(self) -> None:
+        self.assertEqual(self._run("0.0.0.0/0 ::/0"), (True, ""))
+
+    def test_list_that_is_not_set_or_empty_passes(self) -> None:
+        self.assertEqual(self._run(""), (True, ""))
+        with unittest.mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(get_vnc_allowed_ips(), [])
+
+    def test_getter_returns_the_entries(self) -> None:
+        with unittest.mock.patch.dict(os.environ, {"VNC_ALLOWED_IPS": "203.0.113.7 2001:db8::/32"}):
+            self.assertEqual(get_vnc_allowed_ips(), ["203.0.113.7", "2001:db8::/32"])
+
+    def test_entry_that_caddy_cannot_read_stops_the_command_and_is_not_repeated(self) -> None:
+        cases = {
+            "192.0.2": "Entry 1",
+            "192.0.2.7 vnc.example.com": "Entry 2",
+            "192.0.2.7,198.51.100.9": "Entry 1",
+            "192.0.2.7 198.51.100.0/33": "Entry 2",
+            "203.0.113.0/255.255.255.0": "Entry 1",
+            "192.0.2.7 203.0.113.7/032": "Entry 2",
+        }
+        for allowed_ips, position in cases.items():
+            with self.subTest(allowed_ips=allowed_ips):
+                goes_on, error = self._run(allowed_ips)
+                self.assertFalse(goes_on)
+                self.assertIn(f"{position} of VNC_ALLOWED_IPS is not an IP address", error)
+                for entry in allowed_ips.split():
+                    self.assertNotIn(entry, error)
 
 
 # A variable that Compose fills in: ``${NAME}``, ``${NAME:-default}`` or ``$NAME``,

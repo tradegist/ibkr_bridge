@@ -59,6 +59,31 @@ class TestE2eUpStopsWhenTheStackDoesNotStart(unittest.TestCase):
         self.assertNotIn("Waiting for IB Gateway", result.stdout)
 
 
+class TestDropletTargetsLoadTheEnvFiles(unittest.TestCase):
+    """The targets that read ``.env`` in a shell, with a stand-in ``ssh`` and made-up files."""
+
+    def test_value_with_a_space_prints_no_shell_error(self) -> None:
+        """A shell takes what follows the space for a command, and says that it does not exist."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project_dir = Path(tmp)
+            (project_dir / ".env").write_text("VNC_ALLOWED_IPS=203.0.113.7 198.51.100.0/24\n")
+            (project_dir / ".env.droplet").write_text("DROPLET_IP=1.2.3.4\nSSH_KEY=made-up-key\n")
+            ssh = project_dir / "ssh"
+            ssh.write_text('#!/bin/sh\necho "ssh $*"\n')
+            ssh.chmod(0o755)
+            for target in ("gateway", "ssh", "logs", "stats"):
+                with self.subTest(target=target):
+                    result = subprocess.run(
+                        ["make", "-f", str(PROJECT_DIR / "Makefile"), target, "ENV=prod"],
+                        capture_output=True, text=True, check=False, cwd=project_dir,
+                        env={"PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}"},
+                    )
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+                    self.assertTrue(
+                        result.stdout.startswith("ssh -i made-up-key root@1.2.3.4"), result.stdout,
+                    )
+
+
 class TestMarkdownFormat(unittest.TestCase):
     def test_skips_a_tracked_file_that_was_deleted(self) -> None:
         """git still lists it until the deletion is staged, and Prettier fails on it."""

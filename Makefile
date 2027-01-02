@@ -198,12 +198,12 @@ stats: ## Show container resource usage
 	fi
 
 gateway: ## Start IB Gateway container + show connection status
-	@. ./.env; . ./.env.droplet 2>/dev/null; \
+	@$(_LOAD_ENV_FILES) \
 	[ -n "$$DROPLET_IP" ] || { echo "Error: DROPLET_IP not set — run 'make deploy' first"; exit 1; }; \
 	ssh -i $${SSH_KEY:-~/.ssh/$(PROJECT)} root@$$DROPLET_IP \
 		"cd /opt/$(PROJECT) && docker compose -f docker-compose.yml start ib-gateway && sleep 5 && curl -sf http://localhost:15101/health | python3 -m json.tool"
 
 ssh: ## SSH into droplet
-	@. ./.env; . ./.env.droplet 2>/dev/null; \
+	@$(_LOAD_ENV_FILES) \
 	[ -n "$$DROPLET_IP" ] || { echo "Error: DROPLET_IP not set — run 'make deploy' first"; exit 1; }; \
 	ssh -i $${SSH_KEY:-~/.ssh/$(PROJECT)} root@$$DROPLET_IP

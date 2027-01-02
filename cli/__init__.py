@@ -4,8 +4,10 @@ Sets up CoreConfig and exposes IBKR Bridge-specific helpers used by
 project-specific commands (order).
 """
 
+import ipaddress
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -67,9 +69,43 @@ def check_api_token_is_long_enough() -> None:
         )
 
 
+def _is_address_or_range_for_caddy(entry: str) -> bool:
+    """Return whether Caddy can read an entry as an IP address or a CIDR range.
+
+    Python also reads a range with a netmask (``/255.255.255.0``) and a prefix
+    length with leading zeros (``/024``). Caddy refuses both.
+    """
+    try:
+        ipaddress.ip_network(entry, strict=False)
+    except ValueError:
+        return False
+    _, slash, prefix_length = entry.partition("/")
+    return not slash or re.fullmatch(r"0|[1-9][0-9]*", prefix_length) is not None
+
+
+def get_vnc_allowed_ips() -> list[str]:
+    """Return the addresses and ranges that may reach the VNC domain. Empty: everyone may.
+
+    Read from VNC_ALLOWED_IPS, a list separated by spaces. Exits on an entry
+    that is not an IP address or a CIDR range: Caddy refuses a config with such
+    an entry, and a Caddy that does not start takes the API down too. The
+    message names the entry by its position, not by its value.
+    """
+    entries = env("VNC_ALLOWED_IPS", "").split()
+    for position, entry in enumerate(entries, start=1):
+        if not _is_address_or_range_for_caddy(entry):
+            die(
+                f"Entry {position} of VNC_ALLOWED_IPS is not an IP address or a CIDR range. "
+                "Separate the entries with spaces and give a range its prefix length, not a "
+                "netmask, as in `203.0.113.7 198.51.100.0/24` — check .env"
+            )
+    return entries
+
+
 def _pre_sync_hook() -> list[str]:
     """Validate env vars before sync; return warnings that must not block it."""
     check_api_token_is_long_enough()
+    get_vnc_allowed_ips()
     return []
 
 
@@ -186,7 +222,7 @@ _CONFIG = CoreConfig(
         "TWS_USERID", "TWS_PASSWORD", "TRADING_MODE", "AUTO_RESTART_TIME",
         "JAVA_HEAP_SIZE", "TIME_ZONE",
         "VNC_SERVER_PASSWORD", "VNC_BASIC_AUTH_USER", "VNC_BASIC_AUTH_HASH",
-        "VNC_DOMAIN", "SITE_DOMAIN",
+        "VNC_ALLOWED_IPS", "VNC_DOMAIN", "SITE_DOMAIN",
         "API_TOKEN", "WS_BUFFER_SIZE", "WS_MAX_SUBSCRIBERS", "WS_HEARTBEAT_INTERVAL",
         "LOG_LEVEL",
         "RESEND_API_KEY", "ALERT_REPORT_EMAIL_TO", "ALERT_EMAIL_FROM",

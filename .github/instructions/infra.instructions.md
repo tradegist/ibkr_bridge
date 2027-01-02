@@ -70,6 +70,14 @@ A single `/ibkr` prefix covers `/ibkr/order`, `/ibkr/trades`, `/ibkr/ws/events`,
 - The entire VNC domain is protected by HTTP Basic Auth. Caddy's `basic_auth` directive uses a bcrypt hash of `VNC_SERVER_PASSWORD`. In standalone mode `infra/caddy/docker-entrypoint.sh` generates it at container startup. In shared mode this project's Caddy does not run: `make deploy` generates it with `htpasswd`, at a cost of 14, the same as `caddy hash-password` gives in standalone mode (`_VNC_BCRYPT_COST` in `cli/core/deploy.py`, which says what that number limits), or takes `VNC_BASIC_AUTH_HASH` from `.env`, and writes it into the snippet.
 - Username defaults to `admin`; override via `VNC_BASIC_AUTH_USER` env var.
 
+## VNC allow-list
+
+- `VNC_ALLOWED_IPS` (IP addresses and CIDR ranges, separated by spaces) names who reaches the VNC domain. `domains/ibkr-vnc.caddy` aborts the HTTPS connection of any other address; port 80 still redirects every address to HTTPS. Without the variable everyone is allowed: the default is `0.0.0.0/0 ::/0`.
+- **`basic_auth` stays inside the second `handle` of that snippet.** At the top of the site Caddy runs `basic_auth` before `handle` and `abort`, whatever the order in the file, and would check the password of an address that is not allowed.
+- **The default is written twice and must stay the same**: in the snippet (`{$VNC_ALLOWED_IPS:0.0.0.0/0 ::/0}`, which the CLI fills in for shared mode) and in `docker-compose.yml`. Compose must never hand Caddy an empty variable: Caddy then ignores the default of the snippet, and a matcher without a range lets no one in.
+- Caddy does not start with an entry it cannot read, and it serves the API too: `get_vnc_allowed_ips()` in `cli/__init__.py` stops `make sync` and `make deploy` on one. `cli/test_caddy_config.py` checks the three points above.
+- **An IPv6 address in the list matches nobody.** The Compose network has no IPv6, so Docker passes an IPv6 connection on from the network's gateway address, and Caddy sees that address instead of the client's. `VNC_DOMAIN` therefore needs to have no AAAA record when the list is set. Never list the gateway address: it would let in every IPv6 client.
+
 ## noVNC
 
 - `infra/novnc/index.html` is a custom landing page served by the `theasp/novnc` image.
