@@ -74,7 +74,7 @@ Controlled by `DEPLOY_MODE` in `.env.droplet` (required, validated before any de
 - Set `DROPLET_IP` and `SSH_KEY` in `.env.droplet` (CLI-only — never pushed) and `SHARED_NETWORK` in `.env` (no `DO_API_TOKEN` needed). `SHARED_NETWORK` is **required** — CLI fails fast with a clear error if unset. Keeping it in `.env` (rather than `.env.droplet`) means a manual `docker compose up` on the droplet — bypassing the CLI — also finds it via Compose env-file interpolation.
 - `make deploy` rsyncs files, pushes `.env`, ensures the shared Docker network exists on the droplet, and starts services with `docker-compose.shared.yml` + `docker-compose.shared-network.yml` overlays.
 - `docker-compose.shared.yml` disables Caddy (the host project runs it). `docker-compose.shared-network.yml` marks the shared network as `external: true`.
-- `make deploy` also templates the Caddy snippets, copies them to `/opt/caddy-shared/` and reloads the host project's Caddy. `make sync` does not: after changing a snippet, a domain or the VNC password, run `make deploy`.
+- `make deploy` also templates the Caddy snippets, copies them to `/opt/caddy-shared/` and reloads the host project's Caddy. `make sync` does not: after changing a snippet, a domain, the VNC password or `VNC_ALLOWED_IPS`, run `make deploy`.
 - `make sync` uses both overlays automatically.
 
 ### Shared Network (`SHARED_NETWORK`)
@@ -109,7 +109,7 @@ Controlled by `DEPLOY_MODE` in `.env.droplet` (required, validated before any de
 
 - **Unit tests follow the `services/` conventions** (`services.instructions.md`, "Test File Convention"): colocated with the code (`core/sync.py` → `core/test_sync.py`), `unittest.mock` scoped to the test. `cli` is in pytest's `testpaths`, so `make test` runs them.
 - **Do not name a command module `test_*.py`:** pytest would import it as a test module.
-- **Three test files check files of the repository, not a CLI module**: `test_caddy_config.py` (the headers of each public site block), `test_container_images.py` (every image names a digest, and Dependabot reads every Dockerfile) and `test_container_logs.py` (every service limits its log). They are here because they need the standard library only.
+- **Three test files check files of the repository, not a CLI module**: `test_caddy_config.py` (the headers of each public site block, and the allow-list of the VNC domain), `test_container_images.py` (every image names a digest, and Dependabot reads every Dockerfile) and `test_container_logs.py` (every service limits its log). They are here because they need the standard library only.
 
 ## Build & Deploy commands
 

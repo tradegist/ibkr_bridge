@@ -412,7 +412,7 @@ Configuration is split into two files to separate container config from CLI-only
 | `AUTO_RESTART_TIME`     | No          | `11:30 PM`              | Daily IB Gateway restart time (`HH:MM AM/PM`, in `TIME_ZONE`). Daily restarts reuse the session (no 2FA), but the first restart after Sunday 01:00 ET each week needs a full login with a 2FA approval — pick a time you can approve it on Sunday, outside your trading hours. Changing it recreates the `ib-gateway` container (2FA on deploy).                                       |
 | `VNC_BASIC_AUTH_USER`   | No          | `admin`                 | Username for VNC domain basic auth                                                                                                                                                                                                                                                                                                                                                     |
 | `VNC_BASIC_AUTH_HASH`   | No          | auto-computed           | Bcrypt hash for VNC basic auth. Read in shared mode only, where it is derived from `VNC_SERVER_PASSWORD` at deploy time via `htpasswd`. Set it yourself only where `htpasswd` is not available (see [VNC basic auth hash](#vnc-basic-auth-hash)).                                                                                                                                      |
-| `VNC_ALLOWED_IPS`       | No          | everyone                | IP addresses and CIDR ranges that may reach the VNC domain, separated by spaces (e.g. `203.0.113.7 2001:db8::/32`). Any other address is dropped before the password is asked. See [VNC allow-list](#vnc-allow-list).                                                                                                                                                                  |
+| `VNC_ALLOWED_IPS`       | No          | everyone                | IP addresses and CIDR ranges that may reach the VNC domain, separated by spaces (e.g. `203.0.113.7 198.51.100.0/24`). Any other address is dropped before the password is asked. See [VNC allow-list](#vnc-allow-list).                                                                                                                                                                |
 | `WS_BUFFER_SIZE`        | No          | `500`                   | Ring buffer size for WebSocket event replay on client reconnect                                                                                                                                                                                                                                                                                                                        |
 | `WS_MAX_SUBSCRIBERS`    | No          | `10`                    | Maximum simultaneous WebSocket subscribers                                                                                                                                                                                                                                                                                                                                             |
 | `WS_HEARTBEAT_INTERVAL` | No          | `30`                    | WebSocket ping interval in seconds for zombie connection detection                                                                                                                                                                                                                                                                                                                     |
@@ -558,13 +558,14 @@ Each container keeps at most five log files of 10 MB (`x-log-limits` in `docker-
 The VNC domain shows the Gateway's screen and restarts the Gateway, and only you use it. Set `VNC_ALLOWED_IPS` in `.env` to the addresses you reach it from:
 
 ```bash
-VNC_ALLOWED_IPS=203.0.113.7 2001:db8::/32
+VNC_ALLOWED_IPS=203.0.113.7 198.51.100.0/24
 ```
 
-- Entries are IPv4 or IPv6 addresses or CIDR ranges, separated by spaces. `make sync` and `make deploy` refuse an entry that is neither.
-- Caddy closes the connection of any other address without an answer, before it asks for the password.
+- Entries are IP addresses or CIDR ranges (`/24`, not a netmask), separated by spaces. `make sync` and `make deploy` refuse an entry that is neither.
+- Caddy closes the HTTPS connection of any other address without an answer, before it asks for the password. Port 80 still redirects every address to HTTPS.
 - Without the variable, every address reaches the password prompt, as before.
-- List both your IPv4 and your IPv6 address if `VNC_DOMAIN` has an AAAA record. The address is the one of the connection itself: behind a proxy such as Cloudflare's, it is the proxy's.
+- List your IPv4 addresses, and give `VNC_DOMAIN` no AAAA record. The Docker network has no IPv6, so Caddy sees every client that connects over IPv6 as the network's own gateway address: a client's IPv6 address in the list matches nobody. Never list that gateway address, which would let in every IPv6 client.
+- The address is the one of the connection itself: behind a proxy such as Cloudflare's, it is the proxy's.
 - The weekly 2FA approval goes through this domain: list every place you approve it from, or use a VPN with a fixed address.
 - If your address changes and the page no longer opens, update `.env` and run `make sync S=caddy` (`make deploy` in shared mode). Both go through SSH, which this list does not touch.
 

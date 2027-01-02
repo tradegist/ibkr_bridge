@@ -11,8 +11,9 @@ TRADING_MODE=paper
 
 # IP addresses and CIDR ranges that may reach the VNC domain, separated by
 # spaces. Any other address is dropped before the password is asked.
-# Default: everyone. List every address you approve the weekly 2FA from.
-# VNC_ALLOWED_IPS=203.0.113.7 2001:db8::/32
+# Default: everyone. List every IPv4 address you approve the weekly 2FA from: an
+# IPv6 address matches nobody (see "VNC allow-list" in README.md).
+# VNC_ALLOWED_IPS=203.0.113.7 198.51.100.0/24
 
 # IB Gateway memory allocation in MB (default: 768)
 # Higher values allow faster data retrieval. Recommended: 4096 for API use.

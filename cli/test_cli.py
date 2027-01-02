@@ -167,6 +167,9 @@ class TestDeployRefusesAVncAllowListThatCaddyWouldRefuse(unittest.TestCase):
         allowed_ips = " 203.0.113.7  198.51.100.0/24 2001:db8::1 2001:db8::/32 "
         self.assertEqual(self._run(allowed_ips), (True, ""))
 
+    def test_ranges_of_every_address_pass(self) -> None:
+        self.assertEqual(self._run("0.0.0.0/0 ::/0"), (True, ""))
+
     def test_list_that_is_not_set_or_empty_passes(self) -> None:
         self.assertEqual(self._run(""), (True, ""))
         with unittest.mock.patch.dict(os.environ, {}, clear=True):
@@ -182,6 +185,8 @@ class TestDeployRefusesAVncAllowListThatCaddyWouldRefuse(unittest.TestCase):
             "192.0.2.7 vnc.example.com": "Entry 2",
             "192.0.2.7,198.51.100.9": "Entry 1",
             "192.0.2.7 198.51.100.0/33": "Entry 2",
+            "203.0.113.0/255.255.255.0": "Entry 1",
+            "192.0.2.7 203.0.113.7/032": "Entry 2",
         }
         for allowed_ips, position in cases.items():
             with self.subTest(allowed_ips=allowed_ips):
